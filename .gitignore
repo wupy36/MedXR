@@ -1,0 +1,20 @@
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+.vscode/
+.idea/
+*.sln
+*.suo
+*.VC.db
+*.opendb
+Build/Android/*.apk
+Build/Archive/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+__pycache__/
+*.pyc
+*.slnx
+# IDE-installed plugins (Rider)
+Plugins/Developer/

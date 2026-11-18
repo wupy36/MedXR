@@ -1,0 +1,22 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "MedXR Core",
+	"Description": "Vendor-agnostic XR input abstraction, interaction (grab, snap, dial, poke), haptics and session telemetry. Depends on nothing project-specific.",
+	"Category": "MedXR",
+	"CreatedBy": "MedXR",
+	"CanContainContent": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "MedXRCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{ "Name": "XRBase", "Enabled": true },
+		{ "Name": "EnhancedInput", "Enabled": true }
+	]
+}

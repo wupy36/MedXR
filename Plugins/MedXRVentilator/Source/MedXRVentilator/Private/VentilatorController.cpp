@@ -1,0 +1,420 @@
+#include "VentilatorController.h"
+
+#include "MedXRVentSettings.h"
+#include "MedXRVentilator.h"
+#include "Telemetry/MedXRSessionLogger.h"
+
+UVentilatorController::UVentilatorController()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.TickGroup = TG_PrePhysics;
+}
+
+void UVentilatorController::BeginPlay()
+{
+	Super::BeginPlay();
+
+	const UMedXRVentSettings* S = GetDefault<UMedXRVentSettings>();
+	SimDt = 1.f / FMath::Max(S->SimHz, 1.f);
+	Samples.SetNumZeroed(FMath::Max(1, FMath::CeilToInt(S->BufferSeconds * S->SimHz)));
+	Head = 0;
+	NumValid = 0;
+
+	Limits.LowPeakPressure_cmH2O   = S->LowPeakPressure_cmH2O;
+	Limits.HighPeakPressure_cmH2O  = S->HighPeakPressure_cmH2O;
+	Limits.LowExhaledVtFraction    = S->LowExhaledVtFraction;
+	Limits.LowExhaledVtAbsolute_mL = S->LowExhaledVtAbsolute_mL;
+	Limits.DisconnectPressure_cmH2O = S->DisconnectPressure_cmH2O;
+
+	ReferenceCompliance = Model.Lung.Compliance_mL_per_cmH2O;
+}
+
+float UVentilatorController::GetBufferSeconds() const
+{
+	return Samples.Num() * SimDt;
+}
+
+UMedXRSessionLogger* UVentilatorController::GetLogger() const
+{
+	return UMedXRSessionLogger::Get(this);
+}
+
+void UVentilatorController::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (State != EVentState::Ventilating && State != EVentState::Alarm)
+	{
+		return;
+	}
+
+	Accum = FMath::Min(Accum + DeltaTime, 0.25f); // no spiral of death after a hitch
+	while (Accum >= SimDt)
+	{
+		SimTime += SimDt;
+		Latest = Model.Step(SimDt, SimTime);
+		Samples[Head] = Latest;
+		Head = (Head + 1) % Samples.Num();
+		NumValid = FMath::Min(NumValid + 1, Samples.Num());
+		Tracker.Accumulate(Latest);
+		Accum -= SimDt;
+	}
+
+	if (Tracker.ConsumeBreathEnd())
+	{
+		EvaluateAlarms();
+	}
+	UpdateScenario();
+}
+
+void UVentilatorController::ForEachSample(TFunctionRef<void(const FVentSample&)> Visitor) const
+{
+	const int32 N = Samples.Num();
+	if (N == 0)
+	{
+		return;
+	}
+	const int32 Start = (Head - NumValid + N) % N;
+	for (int32 i = 0; i < NumValid; ++i)
+	{
+		Visitor(Samples[(Start + i) % N]);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// State machine
+
+bool UVentilatorController::TryTransition(EVentState To, FName Reason)
+{
+	static const TMap<EVentState, TArray<EVentState>> Allowed = {
+		{ EVentState::Off,         { EVentState::Standby } },
+		{ EVentState::Standby,     { EVentState::Ventilating, EVentState::Off } },
+		{ EVentState::Ventilating, { EVentState::Alarm, EVentState::Standby } },
+		{ EVentState::Alarm,       { EVentState::Ventilating, EVentState::Standby } },
+	};
+
+	const TArray<EVentState>* Targets = Allowed.Find(State);
+	if (!Targets || !Targets->Contains(To))
+	{
+		if (UMedXRSessionLogger* Logger = GetLogger())
+		{
+			Logger->LogError(TEXT("InvalidTransition"),
+				FString::Printf(TEXT("%s -> %s"), *StaticEnum<EVentState>()->GetNameStringByValue((int64)State), *StaticEnum<EVentState>()->GetNameStringByValue((int64)To)),
+				Reason);
+		}
+		return false;
+	}
+
+	const EVentState From = State;
+	State = To;
+
+	if (To == EVentState::Standby || To == EVentState::Off)
+	{
+		Accum = 0.f;
+		if (ActiveAlarms != EVentAlarm::None)
+		{
+			ActiveAlarms = EVentAlarm::None;
+			OnAlarmsChanged.Broadcast(0);
+		}
+	}
+	if (From == EVentState::Standby && To == EVentState::Ventilating)
+	{
+		Tracker = FVentAlarmTracker();
+	}
+
+	UE_LOG(LogMedXRVent, Log, TEXT("Vent state %s -> %s (%s)"), *StaticEnum<EVentState>()->GetNameStringByValue((int64)From),
+		*StaticEnum<EVentState>()->GetNameStringByValue((int64)To), *Reason.ToString());
+	OnStateChanged.Broadcast(From, To);
+	if (UMedXRSessionLogger* Logger = GetLogger())
+	{
+		Logger->LogEvent(TEXT("VentState"), StaticEnum<EVentState>()->GetNameStringByValue((int64)To), Reason);
+	}
+	return true;
+}
+
+void UVentilatorController::TogglePower()
+{
+	if (State == EVentState::Off)
+	{
+		TryTransition(EVentState::Standby, TEXT("PowerOn"));
+	}
+	else if (State == EVentState::Standby)
+	{
+		TryTransition(EVentState::Off, TEXT("PowerOff"));
+	}
+	else
+	{
+		// Real ventilators refuse power-off while ventilating; log it as a learner error.
+		TryTransition(EVentState::Off, TEXT("PowerOffWhileVentilating"));
+	}
+}
+
+void UVentilatorController::ToggleVentilation()
+{
+	if (State == EVentState::Standby)
+	{
+		TryTransition(EVentState::Ventilating, TEXT("Start"));
+	}
+	else
+	{
+		TryTransition(EVentState::Standby, TEXT("Stop"));
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Alarms
+
+void UVentilatorController::EvaluateAlarms()
+{
+	const float ExpectedVt = Model.Set.Mode == EVentMode::VolumeControl
+		? Model.Set.TidalVolume_mL
+		: ReferenceCompliance * Model.Set.InspPressure_cmH2O;
+
+	const EVentAlarm NewAlarms = Tracker.Evaluate(Limits, Model.Set, ExpectedVt);
+	if (NewAlarms == ActiveAlarms)
+	{
+		return;
+	}
+
+	const EVentAlarm Raised = NewAlarms & ~ActiveAlarms;
+	const EVentAlarm Cleared = ActiveAlarms & ~NewAlarms;
+	ActiveAlarms = NewAlarms;
+
+	if (UMedXRSessionLogger* Logger = GetLogger())
+	{
+		auto LogBits = [Logger, this](EVentAlarm Bits, const TCHAR* Type)
+		{
+			static const TPair<EVentAlarm, const TCHAR*> Names[] = {
+				{ EVentAlarm::Disconnect, TEXT("Disconnect") }, { EVentAlarm::LowPressure, TEXT("LowPressure") },
+				{ EVentAlarm::HighPressure, TEXT("HighPressure") }, { EVentAlarm::LowTidalVolume, TEXT("LowTidalVolume") },
+			};
+			for (const auto& N : Names)
+			{
+				if (EnumHasAnyFlags(Bits, N.Key))
+				{
+					Logger->LogEvent(Type, N.Value, NAME_None, Tracker.LastPeakPaw, Tracker.LastExhaledVt_mL);
+				}
+			}
+		};
+		LogBits(Raised, TEXT("AlarmRaised"));
+		LogBits(Cleared, TEXT("AlarmCleared"));
+	}
+
+	OnAlarmsChanged.Broadcast(static_cast<int32>(ActiveAlarms));
+
+	if (ActiveAlarms != EVentAlarm::None && State == EVentState::Ventilating)
+	{
+		TryTransition(EVentState::Alarm, TEXT("AlarmRaised"));
+	}
+	else if (ActiveAlarms == EVentAlarm::None && State == EVentState::Alarm)
+	{
+		TryTransition(EVentState::Ventilating, TEXT("AlarmCleared"));
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Settings
+
+void UVentilatorController::LogSetting(const TCHAR* Name, float Value)
+{
+	if (UMedXRSessionLogger* Logger = GetLogger())
+	{
+		Logger->LogEvent(TEXT("VentSetting"), Name, NAME_None, Value);
+	}
+}
+
+void UVentilatorController::SetPressureControl(bool bPressureControl)
+{
+	const EVentMode NewMode = bPressureControl ? EVentMode::PressureControl : EVentMode::VolumeControl;
+	if (NewMode != Model.Set.Mode)
+	{
+		Model.Set.Mode = NewMode;
+		LogSetting(bPressureControl ? TEXT("Mode=PC") : TEXT("Mode=VC"), 0.f);
+		RecordLearnerAction(EVentLearnerAction::SwitchMode);
+	}
+}
+
+void UVentilatorController::SetTidalVolume(float mL)
+{
+	const float Old = Model.Set.TidalVolume_mL;
+	Model.Set.TidalVolume_mL = FMath::Max(0.f, mL);
+	LogSetting(TEXT("TidalVolume_mL"), Model.Set.TidalVolume_mL);
+	if (mL != Old) RecordLearnerAction(mL > Old ? EVentLearnerAction::IncreaseTidalVolume : EVentLearnerAction::DecreaseTidalVolume);
+}
+
+void UVentilatorController::SetInspPressure(float cmH2O)
+{
+	const float Old = Model.Set.InspPressure_cmH2O;
+	Model.Set.InspPressure_cmH2O = FMath::Max(0.f, cmH2O);
+	LogSetting(TEXT("InspPressure_cmH2O"), Model.Set.InspPressure_cmH2O);
+	if (cmH2O != Old) RecordLearnerAction(cmH2O > Old ? EVentLearnerAction::IncreaseInspPressure : EVentLearnerAction::DecreaseInspPressure);
+}
+
+void UVentilatorController::SetPEEP(float cmH2O)
+{
+	const float Old = Model.Set.PEEP_cmH2O;
+	Model.Set.PEEP_cmH2O = FMath::Max(0.f, cmH2O);
+	LogSetting(TEXT("PEEP_cmH2O"), Model.Set.PEEP_cmH2O);
+	if (cmH2O != Old) RecordLearnerAction(cmH2O > Old ? EVentLearnerAction::IncreasePEEP : EVentLearnerAction::DecreasePEEP);
+}
+
+void UVentilatorController::SetRespRate(float bpm)
+{
+	const float Old = Model.Set.RespRate_bpm;
+	Model.Set.RespRate_bpm = FMath::Clamp(bpm, 1.f, 80.f);
+	LogSetting(TEXT("RespRate_bpm"), Model.Set.RespRate_bpm);
+	if (bpm != Old) RecordLearnerAction(bpm > Old ? EVentLearnerAction::IncreaseRate : EVentLearnerAction::DecreaseRate);
+}
+
+void UVentilatorController::SetCircuitConnected(bool bConnected)
+{
+	if (bConnected == Model.bCircuitConnected)
+	{
+		return;
+	}
+	Model.bCircuitConnected = bConnected;
+	Tracker.ResetCurrentBreath(); // so the alarm reflects the disconnect within one breath
+
+	if (UMedXRSessionLogger* Logger = GetLogger())
+	{
+		Logger->LogEvent(TEXT("Circuit"), bConnected ? TEXT("Connected") : TEXT("Disconnected"));
+	}
+	if (bConnected)
+	{
+		RecordLearnerAction(EVentLearnerAction::ReconnectCircuit);
+	}
+}
+
+void UVentilatorController::SetCompliance(float mL_per_cmH2O)
+{
+	Model.Lung.Compliance_mL_per_cmH2O = FMath::Max(1.f, mL_per_cmH2O);
+}
+
+void UVentilatorController::SetResistance(float cmH2O_per_L_s)
+{
+	Model.Lung.Resistance_cmH2O_per_L_s = FMath::Max(0.1f, cmH2O_per_L_s);
+}
+
+void UVentilatorController::SetLeakFraction(float Fraction)
+{
+	Model.Lung.LeakFraction = FMath::Clamp(Fraction, 0.f, 1.f);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Scenario
+
+void UVentilatorController::StartScenario(UVentScenarioDefinition* Scenario)
+{
+	if (!ensureMsgf(Scenario, TEXT("StartScenario called with null scenario")))
+	{
+		return;
+	}
+
+	ActiveScenario = Scenario;
+	SetCompliance(Scenario->InitialCompliance_mL_per_cmH2O);
+	SetResistance(Scenario->InitialResistance_cmH2O_per_L_s);
+	SetLeakFraction(0.f);
+	ReferenceCompliance = Model.Lung.Compliance_mL_per_cmH2O;
+
+	ScenarioStartTime = SimTime;
+	NextScenarioEvent = 0;
+	ExpectedResponses = 0;
+	CorrectResponses = 0;
+	Pending.Reset();
+
+	if (UMedXRSessionLogger* Logger = GetLogger())
+	{
+		Logger->LogEvent(TEXT("ScenarioStart"), Scenario->Title.ToString());
+	}
+	if (State == EVentState::Off)
+	{
+		TryTransition(EVentState::Standby, TEXT("ScenarioStart"));
+	}
+	if (State == EVentState::Standby)
+	{
+		TryTransition(EVentState::Ventilating, TEXT("ScenarioStart"));
+	}
+}
+
+void UVentilatorController::UpdateScenario()
+{
+	if (!ActiveScenario)
+	{
+		return;
+	}
+
+	const float T = SimTime - ScenarioStartTime;
+	UMedXRSessionLogger* Logger = GetLogger();
+
+	while (ActiveScenario->Events.IsValidIndex(NextScenarioEvent) && ActiveScenario->Events[NextScenarioEvent].TimeSeconds <= T)
+	{
+		const FVentScenarioEvent& E = ActiveScenario->Events[NextScenarioEvent];
+		switch (E.Type)
+		{
+		case EVentScenarioEventType::SetCompliance:     SetCompliance(E.Value); break;
+		case EVentScenarioEventType::SetResistance:     SetResistance(E.Value); break;
+		case EVentScenarioEventType::SetLeakFraction:   SetLeakFraction(E.Value); break;
+		case EVentScenarioEventType::DisconnectCircuit: SetCircuitConnected(false); break;
+		}
+
+		if (Logger)
+		{
+			Logger->LogEvent(TEXT("ScenarioEvent"), E.Description.ToString(), *StaticEnum<EVentScenarioEventType>()->GetNameStringByValue((int64)E.Type), E.Value);
+		}
+		if (E.AcceptableResponses.Num() > 0)
+		{
+			FPendingResponse& P = Pending.AddDefaulted_GetRef();
+			P.EventIndex = NextScenarioEvent;
+			P.Acceptable = E.AcceptableResponses;
+			P.RaisedAt = T;
+			P.Deadline = T + E.ResponseWindowSeconds;
+			++ExpectedResponses;
+		}
+		++NextScenarioEvent;
+	}
+
+	for (int32 i = Pending.Num() - 1; i >= 0; --i)
+	{
+		if (T > Pending[i].Deadline)
+		{
+			if (Logger)
+			{
+				Logger->LogError(TEXT("ScenarioMissed"), FString::Printf(TEXT("Event %d"), Pending[i].EventIndex + 1), TEXT("Timeout"));
+			}
+			Pending.RemoveAt(i);
+		}
+	}
+
+	if (!ActiveScenario->Events.IsValidIndex(NextScenarioEvent) && Pending.Num() == 0)
+	{
+		if (Logger)
+		{
+			Logger->LogEvent(TEXT("ScenarioComplete"), ActiveScenario->Title.ToString(), NAME_None, (float)CorrectResponses, (float)ExpectedResponses);
+		}
+		OnScenarioFinished.Broadcast(CorrectResponses, ExpectedResponses);
+		ActiveScenario = nullptr;
+	}
+}
+
+void UVentilatorController::RecordLearnerAction(EVentLearnerAction Action)
+{
+	if (!ActiveScenario || Action == EVentLearnerAction::None)
+	{
+		return;
+	}
+	const float T = SimTime - ScenarioStartTime;
+	for (int32 i = 0; i < Pending.Num(); ++i)
+	{
+		if (Pending[i].Acceptable.Contains(Action))
+		{
+			++CorrectResponses;
+			if (UMedXRSessionLogger* Logger = GetLogger())
+			{
+				Logger->LogEvent(TEXT("ScenarioResponse"), StaticEnum<EVentLearnerAction>()->GetNameStringByValue((int64)Action),
+					NAME_None, T - Pending[i].RaisedAt);
+			}
+			Pending.RemoveAt(i);
+			return;
+		}
+	}
+}

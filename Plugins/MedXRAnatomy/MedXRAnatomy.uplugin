@@ -1,0 +1,21 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "MedXR Anatomy Station",
+	"Description": "Data-driven anatomy assembly: parts, ghost targets and tolerances from a DataAsset, clipping plane, placement scoring.",
+	"Category": "MedXR",
+	"CreatedBy": "MedXR",
+	"CanContainContent": true,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "MedXRAnatomy",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{ "Name": "MedXRCore", "Enabled": true }
+	]
+}
