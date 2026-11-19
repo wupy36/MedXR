@@ -57,8 +57,10 @@ void UMedXRHubScreen::BuildDefaultTree(UWidgetTree& Tree)
 	UHorizontalBox* Tools = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Tools"));
 	AddColumn(*Head, Tools, Space6, VAlign_Top);
 	AddColumn(*Tools, MakeIcon(Tree, TEXT("UserIcon"), EMedXRIcon::User, HubIconPx, EMedXRColor::InkMuted), 0.f);
-	// The design sets the name at 18 px regular muted; Body (20 px) is the nearest type style.
-	UserText = MakeMutedText(Tree, TEXT("User"), EMedXRTypeStyle::Body);
+	// .mx-hub-user: 18 px regular muted = Label metrics, regular face, no caps.
+	UserText = MakeMutedText(Tree, TEXT("User"), EMedXRTypeStyle::Label);
+	UserText->SetCaps(false);
+	UserText->SetTypeface(TEXT("Regular"));
 	AddColumn(*Tools, UserText, Space2);
 	SettingsButton = MakeButton(Tree, TEXT("Settings"), EMedXRButtonVariant::Secondary, FText::GetEmpty(), EMedXRIcon::Gear);
 	SettingsButton->SetToolTipText(LOCTEXT("Settings", "Settings"));
@@ -151,6 +153,8 @@ void UMedXRHubScreen::RebuildCards(const TArray<TObjectPtr<UMedXRModuleCardViewM
 			continue;
 		}
 		UMedXRModuleCard* Card = WidgetTree->ConstructWidget<UMedXRModuleCard>(UMedXRModuleCard::StaticClass());
+		// The hub is drawn at desired size on a world panel: selecting a card must not resize (re-centre) the panel.
+		Card->SetReserveActionSpace(true);
 		Card->SetViewModel(Cards[i]);
 		AddColumn(*CardRow, Card, CardRow->GetChildrenCount() == 0 ? 0.f : MedXRTokens::Space::Space6, VAlign_Top);
 	}

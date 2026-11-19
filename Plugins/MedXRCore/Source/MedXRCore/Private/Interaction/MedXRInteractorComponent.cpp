@@ -255,7 +255,7 @@ IMedXRInteractable* UMedXRInteractorComponent::ResolveInteractable(UPrimitiveCom
 	return nullptr;
 }
 
-IMedXRInteractable* UMedXRInteractorComponent::FindBestInteractable(const FVector& Center, float Radius, bool bPokeables) const
+IMedXRInteractable* UMedXRInteractorComponent::FindBestInteractable(const FVector& Center, float Radius, bool bPokeables, bool bPausedOnly) const
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -268,7 +268,11 @@ IMedXRInteractable* UMedXRInteractorComponent::FindBestInteractable(const FVecto
 	ObjectParams.AddObjectTypesToQuery(ECC_PhysicsBody);
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(MedXRInteractorHover), false);
-	Params.AddIgnoredActor(GetOwner());
+	if (!bPokeables)
+	{
+		// Never grab parts of ourselves. Pokes must see the owner: the wrist buttons live on the pawn.
+		Params.AddIgnoredActor(GetOwner());
+	}
 
 	TArray<FOverlapResult> Overlaps;
 	World->OverlapMultiByObjectType(Overlaps, Center, FQuat::Identity, ObjectParams, FCollisionShape::MakeSphere(Radius), Params);
@@ -284,6 +288,23 @@ IMedXRInteractable* UMedXRInteractorComponent::FindBestInteractable(const FVecto
 		if (!I || (!bPokeables && !I->CanSelect(this)))
 		{
 			continue;
+		}
+		if (bPokeables)
+		{
+			UObject* AsObject = Cast<UObject>(I);
+			// Buttons riding on this same hand (the wrist menu): only the other hand can press them.
+			if (const USceneComponent* AsScene = Cast<USceneComponent>(AsObject); AsScene && AsScene->IsAttachedTo(this))
+			{
+				continue;
+			}
+			if (bPausedOnly)
+			{
+				const UMedXRPokeButtonComponent* Button = Cast<UMedXRPokeButtonComponent>(AsObject);
+				if (!Button || !Button->bWorksWhilePaused)
+				{
+					continue;
+				}
+			}
 		}
 
 		FVector Closest;
@@ -365,28 +386,7 @@ void UMedXRInteractorComponent::UpdateSelect(float DeltaTime)
 
 void UMedXRInteractorComponent::UpdatePoke(bool bPausedOnly)
 {
-	IMedXRInteractable* NewPoke = FindBestInteractable(State.PokeTip, GetDefault<UMedXRSettings>()->PokeRadiusCm, true);
-
-	if (bPausedOnly && NewPoke)
-	{
-		const UMedXRPokeButtonComponent* Button = Cast<UMedXRPokeButtonComponent>(Cast<UObject>(NewPoke));
-		if (!Button || !Button->bWorksWhilePaused)
-		{
-			NewPoke = nullptr;
-		}
-	}
-
-	// Ignore buttons riding on this same hand (e.g. the wrist menu): only the other hand can press them.
-	if (NewPoke)
-	{
-		if (const USceneComponent* AsScene = Cast<USceneComponent>(Cast<UObject>(NewPoke)))
-		{
-			if (AsScene->IsAttachedTo(this))
-			{
-				NewPoke = nullptr;
-			}
-		}
-	}
+	IMedXRInteractable* NewPoke = FindBestInteractable(State.PokeTip, GetDefault<UMedXRSettings>()->PokeRadiusCm, true, bPausedOnly);
 
 	UObject* NewPokeObj = NewPoke ? Cast<UObject>(NewPoke) : nullptr;
 	if (NewPokeObj != PokedObject.Get())

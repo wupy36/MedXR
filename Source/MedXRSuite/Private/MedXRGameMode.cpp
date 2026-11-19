@@ -2,6 +2,7 @@
 
 #include "CommonInputModeTypes.h"
 #include "Components/InputComponent.h"
+#include "Components/WidgetInteractionComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -12,6 +13,7 @@
 #include "InputCoreTypes.h"
 #include "Interaction/MedXRPawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "MedXRSettings.h"
 #include "Telemetry/MedXRSessionLogger.h"
 #include "Training/MedXRTrainingSubsystem.h"
 #include "ViewModels/MedXRHubViewModels.h"
@@ -218,6 +220,16 @@ AMedXRPawn* AMedXRGameMode::GetMedXRPawn() const
 
 void AMedXRGameMode::HandleReturnToHub()
 {
+	// The subsystem clears the current module, fades out and travels (and unpauses first).
+	// TravelTo silently does nothing without a HubLevel setting, so keep the direct path as a fallback.
+	UMedXRTrainingSubsystem* Training = UMedXRTrainingSubsystem::Get(this);
+	if (Training && !GetDefault<UMedXRSettings>()->HubLevel.IsNull())
+	{
+		Training->ReturnToHub();
+		return;
+	}
+	UE_LOG(LogMedXRGame, Warning, TEXT("Return to hub: no training subsystem or HubLevel setting; opening the Hub map directly."));
+	UGameplayStatics::SetGamePaused(this, false);
 	UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/MedXR/Maps/Hub")));
 }
 
@@ -236,9 +248,45 @@ void AMedXRGameMode::ConfigureDesktopInput(APlayerController& PC)
 	DesktopInput = NewObject<UInputComponent>(this, TEXT("MedXRDesktopInput"));
 	DesktopInput->BindKey(EKeys::Escape, IE_Pressed, this, &AMedXRGameMode::TogglePause).bExecuteWhenPaused = true;
 	DesktopInput->BindKey(EKeys::M, IE_Pressed, this, &AMedXRGameMode::TogglePause).bExecuteWhenPaused = true;
+	DesktopInput->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AMedXRGameMode::HandleDesktopClickPressed).bExecuteWhenPaused = true;
+	DesktopInput->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AMedXRGameMode::HandleDesktopClickReleased).bExecuteWhenPaused = true;
 	PC.PushInputComponent(DesktopInput);
 
-	UE_LOG(LogMedXRGame, Log, TEXT("No HMD: desktop input (mouse cursor, GameAndUI; Escape/M = pause menu)."));
+	// World panels are clicked through a widget interaction component, never the OS cursor directly.
+	// Mouse source: the component deprojects the first local player's cursor and traces TraceChannel itself.
+	if (APawn* Pawn = PC.GetPawn())
+	{
+		DesktopPointer = NewObject<UWidgetInteractionComponent>(Pawn, TEXT("DesktopPointer"));
+		DesktopPointer->InteractionSource = EWidgetInteractionSource::Mouse;
+		DesktopPointer->PointerIndex = 2; // the hand pointers are 0 and 1 of the same virtual user
+		DesktopPointer->VirtualUserIndex = 0;
+		DesktopPointer->TraceChannel = ECC_Visibility; // what UMedXRPanelComponent blocks
+		DesktopPointer->InteractionDistance = GetDefault<UMedXRSettings>()->PointerMaxDistanceCm;
+		DesktopPointer->bShowDebug = false;
+		DesktopPointer->PrimaryComponentTick.bTickEvenWhenPaused = true; // the pause menu must be clickable
+		DesktopPointer->SetupAttachment(Pawn->GetRootComponent());
+		DesktopPointer->RegisterComponent();
+	}
+
+	UE_LOG(LogMedXRGame, Log, TEXT("No HMD: desktop input (mouse pointer on world panels, GameAndUI; Escape/M = pause menu)."));
+}
+
+void AMedXRGameMode::HandleDesktopClickPressed()
+{
+	if (DesktopPointer && DesktopPointer->IsOverHitTestVisibleWidget())
+	{
+		DesktopPointer->PressPointerKey(EKeys::LeftMouseButton);
+		bDesktopPointerPressed = true;
+	}
+}
+
+void AMedXRGameMode::HandleDesktopClickReleased()
+{
+	if (DesktopPointer && bDesktopPointerPressed)
+	{
+		DesktopPointer->ReleasePointerKey(EKeys::LeftMouseButton);
+	}
+	bDesktopPointerPressed = false;
 }
 
 void AMedXRGameMode::ApplyDesktopInputConfig(bool bMenuOpen) const

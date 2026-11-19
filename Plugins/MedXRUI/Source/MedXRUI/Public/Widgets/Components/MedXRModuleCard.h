@@ -14,6 +14,7 @@ class UMedXRText;
 class UHorizontalBox;
 class USizeBox;
 class UWidget;
+class UOverlaySlot;
 
 /** Invisible hit area covering a ModuleCard. The card draws hover/selected itself. */
 UCLASS(NotBlueprintable, HideDropdown)
@@ -44,6 +45,14 @@ public:
 
 	bool IsHovered() const { return bHovered; }
 
+	/**
+	 * Keeps the card's height constant: the actions row's space is reserved while unselected and the visible card
+	 * ends above it. Use on world-space panels drawn at desired size, where a growing card would resize (and
+	 * re-centre) the whole panel under the pointer. The hub turns this on.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MedXR|ModuleCard")
+	void SetReserveActionSpace(bool bReserve);
+
 protected:
 	virtual void BuildDefaultTree(UWidgetTree& Tree) override;
 	virtual void NativeRefresh() override;
@@ -71,5 +80,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMedXRButton> RestartButton;
 	UPROPERTY(Transient) TObjectPtr<UMedXRButton> StartButton;
 
+	UPROPERTY(Transient) TObjectPtr<UOverlaySlot> OuterRingSlot;
+	UPROPERTY(Transient) TObjectPtr<UOverlaySlot> BackgroundSlot;
+	UPROPERTY(Transient) TObjectPtr<UOverlaySlot> FaceSlot;
+
 	bool bHovered = false;
+	bool bReserveActionSpace = false;
 };

@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "0.1",
 	"FriendlyName": "MedXR Ventilator Station",
-	"Description": "Single-compartment lung model on a 100 Hz fixed step, ventilator state machine, alarms, scenarios and a Slate waveform screen.",
+	"Description": "Single-compartment lung model on a 100 Hz fixed step, ventilator state machine, alarms, scenarios, and a MedXRUI ventilator screen and guide.",
 	"Category": "MedXR",
 	"CreatedBy": "MedXR",
 	"CanContainContent": true,
@@ -17,6 +17,9 @@
 	],
 	"Plugins": [
 		{ "Name": "MedXRCore", "Enabled": true },
+		{ "Name": "MedXRUI", "Enabled": true },
+		{ "Name": "CommonUI", "Enabled": true },
+		{ "Name": "ModelViewViewModel", "Enabled": true },
 		{ "Name": "CableComponent", "Enabled": true }
 	]
 }

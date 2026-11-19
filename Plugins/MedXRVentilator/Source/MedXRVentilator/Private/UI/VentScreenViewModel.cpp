@@ -243,42 +243,42 @@ void UVentScreenViewModel::RefreshAlarm()
 	const EVentAlarm A = C->GetActiveAlarms();
 	const int32 Ppeak = FMath::RoundToInt(C->GetLastPeakPressure());
 	const int32 VTe = FMath::RoundToInt(C->GetLastExhaledVt());
-	FText Title, Body;
+	FText AlarmTitle, AlarmBody;
 	// One banner: the most urgent condition. Disconnect explains LowPressure/LowVt, so it goes first.
 	if (EnumHasAnyFlags(A, EVentAlarm::Disconnect))
 	{
-		Title = LOCTEXT("AlarmDisconnect", "Circuit disconnected");
-		Body = LOCTEXT("AlarmDisconnectBody", "No airway pressure. Check the circuit connection at the ventilator and the patient.");
+		AlarmTitle = LOCTEXT("AlarmDisconnect", "Circuit disconnected");
+		AlarmBody = LOCTEXT("AlarmDisconnectBody", "No airway pressure. Check the circuit connection at the ventilator and the patient.");
 	}
 	else if (EnumHasAnyFlags(A, EVentAlarm::HighPressure))
 	{
-		Title = LOCTEXT("AlarmHighP", "High airway pressure");
-		Body = FText::Format(LOCTEXT("AlarmHighPBody", "Ppeak {0} cmH2O. Check for a kinked tube or secretions, then lung compliance."), Ppeak);
+		AlarmTitle = LOCTEXT("AlarmHighP", "High airway pressure");
+		AlarmBody = FText::Format(LOCTEXT("AlarmHighPBody", "Ppeak {0} cmH2O. Check for a kinked tube or secretions, then lung compliance."), Ppeak);
 	}
 	else if (EnumHasAnyFlags(A, EVentAlarm::LowTidalVolume))
 	{
-		Title = LOCTEXT("AlarmLowVt", "Low tidal volume");
-		Body = FText::Format(LOCTEXT("AlarmLowVtBody", "VTe {0} mL. Check for a leak, then the settings."), VTe);
+		AlarmTitle = LOCTEXT("AlarmLowVt", "Low tidal volume");
+		AlarmBody = FText::Format(LOCTEXT("AlarmLowVtBody", "VTe {0} mL. Check for a leak, then the settings."), VTe);
 	}
 	else if (EnumHasAnyFlags(A, EVentAlarm::LowPressure))
 	{
-		Title = LOCTEXT("AlarmLowP", "Low airway pressure");
-		Body = FText::Format(LOCTEXT("AlarmLowPBody", "Ppeak {0} cmH2O. Check the circuit for a leak."), Ppeak);
+		AlarmTitle = LOCTEXT("AlarmLowP", "Low airway pressure");
+		AlarmBody = FText::Format(LOCTEXT("AlarmLowPBody", "Ppeak {0} cmH2O. Check the circuit for a leak."), Ppeak);
 	}
 	else if (C->GetState() == EVentState::Standby)
 	{
-		Title = LOCTEXT("AdvisoryStandby", "Standby: not ventilating");
-		Body = LOCTEXT("AdvisoryStandbyBody", "Confirm the settings, then press Start.");
+		AlarmTitle = LOCTEXT("AdvisoryStandby", "Standby: not ventilating");
+		AlarmBody = LOCTEXT("AdvisoryStandbyBody", "Confirm the settings, then press Start.");
 	}
 
 	if (C->IsSilenced() && A != EVentAlarm::None)
 	{
-		Body = FText::Format(LOCTEXT("SilencedFmt", "{0} Silenced for {1}."), Body, VentScreenText::Clock(C->GetSilenceRemaining()));
+		AlarmBody = FText::Format(LOCTEXT("SilencedFmt", "{0} Silenced for {1}."), AlarmBody, VentScreenText::Clock(C->GetSilenceRemaining()));
 	}
 
 	Alarm->SetPriority(ToUIPriority(C->GetHighestAlarmPriority()));
-	Alarm->SetTitle(Title);
-	Alarm->SetBody(Body);
+	Alarm->SetTitle(AlarmTitle);
+	Alarm->SetBody(AlarmBody);
 	Alarm->SetbCanSilence(A != EVentAlarm::None);
 	Alarm->SetbSilenced(C->IsSilenced());
 }

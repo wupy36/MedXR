@@ -23,6 +23,8 @@ namespace
 	constexpr float ArtHeight = 140.f;
 	constexpr float LiftPx = 8.f;
 	constexpr float FocusRingPx = 3.f;
+	/** Actions row as laid out in the body: 8 + 16 px above (gap + padding-top) and a 64 px button. */
+	constexpr float ActionsRowPx = 8.f + 16.f + 64.f;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -70,27 +72,21 @@ void UMedXRModuleCard::BuildDefaultTree(UWidgetTree& Tree)
 	OuterRing = Make<UBorder>(Tree, TEXT("OuterRing"));
 	OuterRing->SetBrush(MedXRStyle::Rounded(FLinearColor::Transparent, Radius::RadiusLg + FocusRingPx, MedXRStyle::Color(EMedXRColor::Ink), FocusRingPx));
 	OuterRing->SetVisibility(ESlateVisibility::Collapsed);
-	if (UOverlaySlot* S = Layers->AddChildToOverlay(OuterRing))
-	{
-		S->SetHorizontalAlignment(HAlign_Fill);
-		S->SetVerticalAlignment(VAlign_Fill);
-		S->SetPadding(FMargin(-FocusRingPx));
-	}
+	OuterRingSlot = Layers->AddChildToOverlay(OuterRing);
+	OuterRingSlot->SetHorizontalAlignment(HAlign_Fill);
+	OuterRingSlot->SetVerticalAlignment(VAlign_Fill);
+	OuterRingSlot->SetPadding(FMargin(-FocusRingPx));
 
 	Background = Make<UBorder>(Tree, TEXT("Background"));
 	Background->SetVisibility(ESlateVisibility::HitTestInvisible);
-	if (UOverlaySlot* S = Layers->AddChildToOverlay(Background))
-	{
-		S->SetHorizontalAlignment(HAlign_Fill);
-		S->SetVerticalAlignment(VAlign_Fill);
-	}
+	BackgroundSlot = Layers->AddChildToOverlay(Background);
+	BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
+	BackgroundSlot->SetVerticalAlignment(VAlign_Fill);
 
 	Face = Make<UMedXRCardFaceButton>(Tree, TEXT("Face"));
-	if (UOverlaySlot* S = Layers->AddChildToOverlay(Face))
-	{
-		S->SetHorizontalAlignment(HAlign_Fill);
-		S->SetVerticalAlignment(VAlign_Fill);
-	}
+	FaceSlot = Layers->AddChildToOverlay(Face);
+	FaceSlot->SetHorizontalAlignment(HAlign_Fill);
+	FaceSlot->SetVerticalAlignment(VAlign_Fill);
 	Face->OnClicked().AddUObject(this, &UMedXRModuleCard::HandleFaceClicked);
 	Face->OnHovered().AddUObject(this, &UMedXRModuleCard::HandleFaceHovered);
 	Face->OnUnhovered().AddUObject(this, &UMedXRModuleCard::HandleFaceUnhovered);
@@ -228,7 +224,15 @@ void UMedXRModuleCard::NativeRefresh()
 	Show(Progress, !bLocked && Steps > 0, ESlateVisibility::HitTestInvisible);
 
 	const bool bSelected = VM->GetbSelected() && !bLocked;
-	Show(Actions, bSelected);
+	if (bSelected)
+	{
+		Actions->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	}
+	else
+	{
+		// Hidden keeps the row's space (constant card height); Collapsed lets the card shrink as in the design.
+		Actions->SetVisibility(bReserveActionSpace ? ESlateVisibility::Hidden : ESlateVisibility::Collapsed);
+	}
 	Show(RestartButton, bProgress, ESlateVisibility::Visible);
 	StartButton->SetLabel(bProgress ? LOCTEXT("CardResume", "Resume") : LOCTEXT("CardStart", "Start"));
 
@@ -253,7 +257,22 @@ void UMedXRModuleCard::UpdateFrame()
 		: MedXRStyle::Rounded(MedXRStyle::Color(EMedXRColor::Surface100), MedXRTokens::Radius::RadiusLg, MedXRStyle::Color(EMedXRColor::Surface200), 2.f));
 	Show(OuterRing, bHover, ESlateVisibility::HitTestInvisible);
 
+	// With reserved action space, the visible card (frame, ring, hit area) stops above the hidden actions row.
+	const float Inset = (bReserveActionSpace && !bSelected) ? ActionsRowPx : 0.f;
+	if (BackgroundSlot) BackgroundSlot->SetPadding(FMargin(0.f, 0.f, 0.f, Inset));
+	if (FaceSlot) FaceSlot->SetPadding(FMargin(0.f, 0.f, 0.f, Inset));
+	if (OuterRingSlot) OuterRingSlot->SetPadding(FMargin(-FocusRingPx, -FocusRingPx, -FocusRingPx, Inset - FocusRingPx));
+
 	Root->SetRenderTranslation(FVector2D(0.0, (bSelected || bHover) ? -LiftPx : 0.0));
+}
+
+void UMedXRModuleCard::SetReserveActionSpace(bool bReserve)
+{
+	if (bReserveActionSpace != bReserve)
+	{
+		bReserveActionSpace = bReserve;
+		Refresh();
+	}
 }
 
 void UMedXRModuleCard::HandleFaceClicked()

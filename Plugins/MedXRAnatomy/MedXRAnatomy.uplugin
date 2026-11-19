@@ -16,6 +16,9 @@
 		}
 	],
 	"Plugins": [
-		{ "Name": "MedXRCore", "Enabled": true }
+		{ "Name": "MedXRCore", "Enabled": true },
+		{ "Name": "MedXRUI", "Enabled": true },
+		{ "Name": "CommonUI", "Enabled": true },
+		{ "Name": "ModelViewViewModel", "Enabled": true }
 	]
 }

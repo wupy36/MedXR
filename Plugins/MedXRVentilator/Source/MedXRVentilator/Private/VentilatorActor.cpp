@@ -3,22 +3,33 @@
 #include "CableComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
-#include "Components/WidgetComponent.h"
 #include "Interaction/MedXRDialComponent.h"
 #include "Interaction/MedXRGrabbableComponent.h"
 #include "Interaction/MedXRPokeButtonComponent.h"
 #include "Interaction/MedXRSnapTargetComponent.h"
 #include "MedXRVentSettings.h"
-#include "UI/SVentScreen.h"
+#include "UI/VentGuideViewModel.h"
+#include "UI/VentScreen.h"
+#include "UI/VentScreenViewModel.h"
 #include "UObject/ConstructorHelpers.h"
 #include "VentilatorController.h"
+#include "Widgets/MedXRView.h"
+#include "World/MedXRPanelComponent.h"
 
 namespace VentActorLayout
 {
 	// Housing: 40 cm wide (Y), 30 cm deep (X), 50 cm tall (Z), front face at +X, pivot on the floor of a cart top.
 	constexpr float W = 40.f, D = 30.f, H = 50.f;
-	const FVector2D ScreenPixels(1024, 600);
-	constexpr float ScreenWorldWidthCm = 34.f;
+
+	// Screen panel centre: behind the back face and above the top, so the device stays in front of it.
+	constexpr float ScreenBehindCm = 10.f;
+	constexpr float ScreenRaiseCm = 55.f;
+	constexpr float ScreenTiltDeg = 8.f;
+
+	// Guide panel centre: beside the +Y side (the learner's left when facing the front), turned towards the front.
+	constexpr float GuideSideCm = 40.f;
+	constexpr float GuideRaiseCm = 25.f;
+	constexpr float GuideYawDeg = 25.f;
 }
 
 AVentilatorActor::AVentilatorActor()
@@ -41,18 +52,20 @@ AVentilatorActor::AVentilatorActor()
 
 	Controller = CreateDefaultSubobject<UVentilatorController>(TEXT("Controller"));
 
-	// Screen: upper front face, tilted back 10 deg.
-	Screen = CreateDefaultSubobject<UWidgetComponent>(TEXT("Screen"));
-	Screen->SetupAttachment(Root);
-	Screen->SetWidgetSpace(EWidgetSpace::World);
-	Screen->SetDrawSize(ScreenPixels);
-	Screen->SetRelativeLocation(FVector(D * 0.5f + 0.3f, 0, H * 0.72f));
-	Screen->SetRelativeRotation(FRotator(10, 0, 0));
-	const float PxToCm = ScreenWorldWidthCm / ScreenPixels.X;
-	Screen->SetRelativeScale3D(FVector(1, PxToCm, PxToCm));
-	Screen->SetBlendMode(EWidgetBlendMode::Opaque);
-	Screen->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Screen->SetCastShadow(false);
+	// Screen: a 104 cm panel floating above and behind the housing, tilted back a little towards a standing learner.
+	// UMedXRPanelComponent keeps its own 0.1 scale (1 px = 1 mm) and Visibility-only collision for the UI pointer.
+	ScreenPanel = CreateDefaultSubobject<UMedXRPanelComponent>(TEXT("ScreenPanel"));
+	ScreenPanel->SetupAttachment(Root);
+	ScreenPanel->SetWidgetClass(UVentScreen::StaticClass());
+	ScreenPanel->SetRelativeLocation(FVector(-D * 0.5f - ScreenBehindCm, 0, H + ScreenRaiseCm));
+	ScreenPanel->SetRelativeRotation(FRotator(-ScreenTiltDeg, 0, 0));
+
+	// Guide: the 52 cm StepCard to the learner's left of the device, turned in towards them.
+	GuidePanel = CreateDefaultSubobject<UMedXRPanelComponent>(TEXT("GuidePanel"));
+	GuidePanel->SetupAttachment(Root);
+	GuidePanel->SetWidgetClass(UVentGuidePanel::StaticClass());
+	GuidePanel->SetRelativeLocation(FVector(0, W * 0.5f + GuideSideCm, H + GuideRaiseCm));
+	GuidePanel->SetRelativeRotation(FRotator(0, -GuideYawDeg, 0));
 
 	auto MakeDial = [&](const TCHAR* Name, const TCHAR* LabelName, float Y, TObjectPtr<UMedXRDialComponent>& OutDial, TObjectPtr<UTextRenderComponent>& OutLabel)
 	{
@@ -143,15 +156,20 @@ void AVentilatorActor::BeginPlay()
 {
 	Super::BeginPlay();
 
-	const UMedXRVentSettings* S = GetDefault<UMedXRVentSettings>();
-	const FVentSettings& Set = Controller->GetSettings();
+	// Panels: the actor owns both viewmodels (the panels only display them).
+	ScreenViewModel = NewObject<UVentScreenViewModel>(this);
+	ScreenViewModel->InitializeViewModel(this);
+	ScreenViewModel->SetController(Controller);
+	ShowOnPanel(ScreenPanel, ScreenViewModel);
 
-	Screen->SetRedrawTime(1.f / FMath::Max(S->ScreenRedrawHz, 1.f));
-	Screen->SetSlateWidget(SNew(SVentScreen).Controller(Controller.Get()).DrawSize(VentActorLayout::ScreenPixels));
+	GuideViewModel = NewObject<UVentGuideViewModel>(this);
+	GuideViewModel->InitializeViewModel(this);
+	GuideViewModel->SetHasScenario(Scenario != nullptr);
+	GuideViewModel->SetController(Controller);
+	GuideViewModel->OnRunScenario.AddUObject(this, &AVentilatorActor::StartScenario);
+	ShowOnPanel(GuidePanel, GuideViewModel);
 
-	ConfigurePrimaryDial();
-	PEEPDial->Configure(S->PEEPRange.AsRange(), S->PEEPRange.GetDetents(), Set.PEEP_cmH2O);
-	RateDial->Configure(S->RespRateRange.AsRange(), S->RespRateRange.GetDetents(), Set.RespRate_bpm);
+	ConfigureDials();
 
 	PrimaryDial->OnValueChanged.AddDynamic(this, &AVentilatorActor::HandlePrimaryDial);
 	PEEPDial->OnValueChanged.AddDynamic(this, &AVentilatorActor::HandlePEEPDial);
@@ -162,59 +180,118 @@ void AVentilatorActor::BeginPlay()
 	ScenarioButton->OnPressed.AddDynamic(this, &AVentilatorActor::HandleScenario);
 	ConnectorGrab->OnSnapEvaluated.AddDynamic(this, &AVentilatorActor::HandleConnectorSnap);
 	ConnectorGrab->OnUnsnapped.AddDynamic(this, &AVentilatorActor::HandleConnectorUnsnap);
+	Controller->OnPendingChanged.AddDynamic(this, &AVentilatorActor::HandlePendingChanged);
 
 	ConnectorGrab->SnapNow(); // start connected
 	RefreshLabels();
 }
 
+void AVentilatorActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ShowOnPanel(ScreenPanel, nullptr);
+	ShowOnPanel(GuidePanel, nullptr);
+	if (ScreenViewModel)
+	{
+		ScreenViewModel->DeinitializeViewModel();
+		ScreenViewModel = nullptr;
+	}
+	if (GuideViewModel)
+	{
+		GuideViewModel->OnRunScenario.RemoveAll(this);
+		GuideViewModel->DeinitializeViewModel();
+		GuideViewModel = nullptr;
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AVentilatorActor::ShowOnPanel(UMedXRPanelComponent* Panel, UMedXRViewModel* ViewModel)
+{
+	if (!Panel)
+	{
+		return;
+	}
+	if (!Panel->GetUserWidgetObject())
+	{
+		Panel->InitWidget();
+	}
+	if (UMedXRView* View = Cast<UMedXRView>(Panel->GetUserWidgetObject()))
+	{
+		View->SetViewModel(ViewModel);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Dials and labels: they show what the device will do once confirmed (the pending values).
+
+void AVentilatorActor::ConfigureDials()
+{
+	const UMedXRVentSettings* S = GetDefault<UMedXRVentSettings>();
+	ConfigurePrimaryDial();
+	// Configure() moves the knob without broadcasting OnValueChanged, so this never loops back into Adjust*.
+	PEEPDial->Configure(S->PEEPRange.AsRange(), S->PEEPRange.GetDetents(), Controller->GetPendingPEEP());
+	RateDial->Configure(S->RespRateRange.AsRange(), S->RespRateRange.GetDetents(), Controller->GetPendingRespRate());
+}
+
 void AVentilatorActor::ConfigurePrimaryDial()
 {
 	const UMedXRVentSettings* S = GetDefault<UMedXRVentSettings>();
-	const FVentSettings& Set = Controller->GetSettings();
-	if (Controller->IsPressureControl())
+	if (Controller->GetPendingPressureControl())
 	{
-		PrimaryDial->Configure(S->InspPressureRange.AsRange(), S->InspPressureRange.GetDetents(), Set.InspPressure_cmH2O);
+		PrimaryDial->Configure(S->InspPressureRange.AsRange(), S->InspPressureRange.GetDetents(), Controller->GetPendingInspPressure());
 	}
 	else
 	{
-		PrimaryDial->Configure(S->TidalVolumeRange.AsRange(), S->TidalVolumeRange.GetDetents(), Set.TidalVolume_mL);
+		PrimaryDial->Configure(S->TidalVolumeRange.AsRange(), S->TidalVolumeRange.GetDetents(), Controller->GetPendingTidalVolume());
 	}
 }
 
 void AVentilatorActor::RefreshLabels()
 {
-	const FVentSettings& Set = Controller->GetSettings();
-	PrimaryLabel->SetText(Controller->IsPressureControl()
-		? FText::FromString(FString::Printf(TEXT("Pinsp %.0f"), Set.InspPressure_cmH2O))
-		: FText::FromString(FString::Printf(TEXT("Vt %.0f mL"), Set.TidalVolume_mL)));
-	PEEPLabel->SetText(FText::FromString(FString::Printf(TEXT("PEEP %.0f"), Set.PEEP_cmH2O)));
-	RateLabel->SetText(FText::FromString(FString::Printf(TEXT("RR %.0f"), Set.RespRate_bpm)));
+	// A trailing '?' marks a value that still needs Confirm on the screen.
+	auto Mark = [](bool bPending) { return bPending ? TEXT("?") : TEXT(""); };
+	PrimaryLabel->SetText(Controller->GetPendingPressureControl()
+		? FText::FromString(FString::Printf(TEXT("Pinsp %.0f%s"), Controller->GetPendingInspPressure(),
+			Mark(Controller->IsInspPressurePending() || Controller->IsModePending())))
+		: FText::FromString(FString::Printf(TEXT("Vt %.0f mL%s"), Controller->GetPendingTidalVolume(),
+			Mark(Controller->IsTidalVolumePending() || Controller->IsModePending()))));
+	PEEPLabel->SetText(FText::FromString(FString::Printf(TEXT("PEEP %.0f%s"), Controller->GetPendingPEEP(), Mark(Controller->IsPEEPPending()))));
+	RateLabel->SetText(FText::FromString(FString::Printf(TEXT("RR %.0f%s"), Controller->GetPendingRespRate(), Mark(Controller->IsRespRatePending()))));
+}
+
+void AVentilatorActor::HandlePendingChanged()
+{
+	// Propose, Confirm and Cancel all land here; Cancel turns the knobs back to the applied values.
+	ConfigureDials();
+	RefreshLabels();
 }
 
 void AVentilatorActor::HandlePrimaryDial(UMedXRDialComponent* Dial, float Value)
 {
-	if (Controller->IsPressureControl())
-	{
-		Controller->SetInspPressure(Value);
-	}
-	else
-	{
-		Controller->SetTidalVolume(Value);
-	}
-	RefreshLabels();
+	Controller->AdjustPrimary(Value);
+	RefreshLabels(); // immediate mode (bRequireConfirm off) fires no OnPendingChanged
 }
 
 void AVentilatorActor::HandlePEEPDial(UMedXRDialComponent* Dial, float Value)
 {
-	Controller->SetPEEP(Value);
+	Controller->AdjustPEEP(Value);
 	RefreshLabels();
 }
 
 void AVentilatorActor::HandleRateDial(UMedXRDialComponent* Dial, float Value)
 {
-	Controller->SetRespRate(Value);
+	Controller->AdjustRespRate(Value);
 	RefreshLabels();
 }
+
+void AVentilatorActor::HandleMode(UMedXRPokeButtonComponent* Button)
+{
+	Controller->AdjustMode(!Controller->GetPendingPressureControl());
+	ConfigurePrimaryDial(); // the primary dial now edits the other parameter
+	RefreshLabels();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Buttons and circuit
 
 void AVentilatorActor::HandlePower(UMedXRPokeButtonComponent* Button)
 {
@@ -226,14 +303,12 @@ void AVentilatorActor::HandleStartStop(UMedXRPokeButtonComponent* Button)
 	Controller->ToggleVentilation();
 }
 
-void AVentilatorActor::HandleMode(UMedXRPokeButtonComponent* Button)
+void AVentilatorActor::HandleScenario(UMedXRPokeButtonComponent* Button)
 {
-	Controller->SetPressureControl(!Controller->IsPressureControl());
-	ConfigurePrimaryDial();
-	RefreshLabels();
+	StartScenario();
 }
 
-void AVentilatorActor::HandleScenario(UMedXRPokeButtonComponent* Button)
+void AVentilatorActor::StartScenario()
 {
 	if (Scenario)
 	{

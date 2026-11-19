@@ -319,12 +319,13 @@ def run(reimport_fonts=False):
     for key in summary:
         summary[key].clear()
 
+    make_fonts(reimport_fonts)  # engine classes only: works on old binaries too
+
     missing = [n for n in ("MedXRWorldPanel", "MedXRModuleDef", "MedXRModuleArt") if not hasattr(unreal, n)]
     if missing:
         unreal.log_error(f"[MedXR UI assets] {missing} not found: build MedXRSuiteEditor and restart the editor first.")
         return summary
 
-    make_fonts(reimport_fonts)
     make_modules()
     make_hub_panel()
 

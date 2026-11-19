@@ -89,7 +89,11 @@ private:
 	void ReleaseWidgetPress();
 	float GetHapticScale() const;
 
-	IMedXRInteractable* FindBestInteractable(const FVector& Center, float Radius, bool bPokeables) const;
+	/**
+	 * Highest-priority, then closest, interactable in the sphere. Candidates are filtered before choosing:
+	 * pokes skip buttons riding on this same hand, and with bPausedOnly anything not flagged bWorksWhilePaused.
+	 */
+	IMedXRInteractable* FindBestInteractable(const FVector& Center, float Radius, bool bPokeables, bool bPausedOnly = false) const;
 	static IMedXRInteractable* ResolveInteractable(UPrimitiveComponent* Hit, bool bPokeables);
 	static IMedXRInteractable* AsInteractable(const TWeakObjectPtr<UObject>& Obj);
 
