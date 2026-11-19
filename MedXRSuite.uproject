@@ -24,6 +24,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "MedXRUI",
+			"Enabled": true
+		},
+		{
 			"Name": "MedXREditor",
 			"Enabled": true
 		},
@@ -57,6 +61,34 @@
 		},
 		{
 			"Name": "DataValidation",
+			"Enabled": true
+		},
+		{
+			"Name": "MCPClientToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "ModelContextProtocol",
+			"Enabled": true
+		},
+		{
+			"Name": "AllToolsets",
+			"Enabled": true
+		},
+		{
+			"Name": "CommonUI",
+			"Enabled": true
+		},
+		{
+			"Name": "ModelViewViewModel",
+			"Enabled": true
+		},
+		{
+			"Name": "SlateModelViewViewModel",
+			"Enabled": true
+		},
+		{
+			"Name": "ModelViewViewModelPreview",
 			"Enabled": true
 		}
 	],

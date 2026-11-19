@@ -1,6 +1,6 @@
 using UnrealBuildTool;
 
-// MedXRAnatomy: depends on MedXRCore only.
+// MedXRAnatomy: depends on MedXRCore, and on MedXRUI for its guide panel (stations depend on the UI, never the reverse).
 public class MedXRAnatomy : ModuleRules
 {
 	public MedXRAnatomy(ReadOnlyTargetRules Target) : base(Target)
@@ -14,6 +14,11 @@ public class MedXRAnatomy : ModuleRules
 			"Engine",
 			"DeveloperSettings",
 			"MedXRCore",
+			"MedXRUI",
+			"UMG",
+			"CommonUI",
+			"ModelViewViewModel",
+			"FieldNotification",
 		});
 	}
 }

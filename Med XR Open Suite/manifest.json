@@ -1,0 +1,80 @@
+{
+  "manifestVersion": 3,
+  "name": "Med XR Open Suite",
+  "namespace": "MedXR",
+  "files": [
+    "components/AlarmBanner/README.md",
+    "components/Button/README.md",
+    "components/MainMenu/README.md",
+    "components/ModuleCard/README.md",
+    "components/SegmentedControl/README.md",
+    "components/SnapTarget/README.md",
+    "components/StepCard/README.md",
+    "components/VitalReadout/README.md",
+    "components/Waveform/README.md",
+    "components/bundle.css",
+    "components/bundle.js",
+    "components/index.d.ts",
+    "tokens.css"
+  ],
+  "libraries": [
+    {
+      "name": "react",
+      "version": "18",
+      "global": "React"
+    },
+    {
+      "name": "react-dom",
+      "version": "18",
+      "global": "ReactDOM"
+    }
+  ],
+  "components": [
+    {
+      "name": "Button",
+      "group": "Actions",
+      "summary": "A world-space push or ray button, never smaller than xr-target-min (64px)."
+    },
+    {
+      "name": "StepCard",
+      "group": "Guidance",
+      "summary": "The instruction panel that guides each step of a module: a progress bar, a \"Module · Step n of N\" line, a title, one or two sentences of body text and up to tw…"
+    },
+    {
+      "name": "SnapTarget",
+      "group": "Anatomy",
+      "summary": "The five feedback states of an anatomy piece in the Assembly module, from translucent target ghost to locked in place."
+    },
+    {
+      "name": "VitalReadout",
+      "group": "Ventilator",
+      "summary": "One ventilator parameter (VT, RR, PEEP, FiO2, Ppeak, MV) as a large tabular-figure number with its label, unit and optional setpoint."
+    },
+    {
+      "name": "Waveform",
+      "group": "Ventilator",
+      "summary": "A scrolling ventilator trace on a surface-000 well."
+    },
+    {
+      "name": "AlarmBanner",
+      "group": "Feedback",
+      "summary": "A ventilator alarm, following the device convention learners will meet on real ventilators:"
+    },
+    {
+      "name": "ModuleCard",
+      "group": "Hub",
+      "summary": "One training module on the hub."
+    },
+    {
+      "name": "SegmentedControl",
+      "group": "Hub",
+      "summary": "Picks one of 2–4 options."
+    },
+    {
+      "name": "MainMenu",
+      "group": "Screens",
+      "summary": "The hub screen: a curved world-space panel at xr-panel-distance in a calm, neutral room."
+    }
+  ],
+  "assetGroups": []
+}

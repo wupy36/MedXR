@@ -1,0 +1,155 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Training/MedXRTrainingTypes.h"
+#include "AnatomyAssemblyTypes.generated.h"
+
+/**
+ * What one part is doing, for feedback (ring colour, status word). Local to the anatomy module;
+ * the UI maps it onto its own Snap viewmodel state.
+ */
+UENUM(BlueprintType)
+enum class EAnatomySnapState : uint8
+{
+	/** Loose: on the tray or set down, not held. */
+	Ghost,
+	/** In a hand, further than the near radius from its target. */
+	Held,
+	/** In a hand, within the near radius of its target. */
+	Near,
+	/** Snapped to its target. */
+	Placed,
+	/** A placement attempt just failed; lasts WrongSeconds, then returns to Held or Ghost. */
+	Wrong,
+};
+
+/** End-of-assembly results, for the results panel (UI step 8). */
+USTRUCT(BlueprintType)
+struct MEDXRANATOMY_API FAnatomyAssemblyResults
+{
+	GENERATED_BODY()
+
+	/** From the first part grab to the last placement (see AAnatomyAssemblyActor::GetElapsedSeconds). */
+	UPROPERTY(BlueprintReadOnly, Category = "MedXR|Anatomy", meta = (Units = "s"))
+	float ElapsedSeconds = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MedXR|Anatomy")
+	int32 Misses = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MedXR|Anatomy")
+	EMedXRTrainingMode Mode = EMedXRTrainingMode::Learn;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MedXR|Anatomy")
+	int32 PartCount = 0;
+
+	/** Parts pre-placed from saved progress (Resume). They are not in the mean errors. */
+	UPROPERTY(BlueprintReadOnly, Category = "MedXR|Anatomy")
+	int32 RestoredCount = 0;
+
+	/** Mean placement error over the parts placed by hand this session. */
+	UPROPERTY(BlueprintReadOnly, Category = "MedXR|Anatomy", meta = (Units = "mm"))
+	float MeanPosErrMm = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MedXR|Anatomy", meta = (Units = "deg"))
+	float MeanRotErrDeg = 0.f;
+};
+
+/** Pure anatomy feedback rules. No UObject, no world: unit-tested in Tests/AnatomyAssemblyTests.cpp. */
+namespace AnatomySnap
+{
+	/** Held parts within this distance (cm, assembly-local like the snap tolerances) of their target are Near. */
+	inline bool IsNear(float DistanceCm, float NearRadiusCm) { return DistanceCm <= NearRadiusCm; }
+
+	/**
+	 * A failed release counts as a miss (Wrong, +1 miss) only when the part was let go within the near radius,
+	 * i.e. a real placement attempt. Setting a part down elsewhere is not a miss.
+	 */
+	inline bool IsMiss(bool bSnapped, float DistanceCm, float NearRadiusCm) { return !bSnapped && IsNear(DistanceCm, NearRadiusCm); }
+
+	/** Learn: ghosts follow the Guides toggle. Practice: only while a hint is showing. Assess: never. */
+	inline bool ShouldShowGhosts(EMedXRTrainingMode Mode, bool bGuidesOn, bool bHintActive)
+	{
+		switch (Mode)
+		{
+		case EMedXRTrainingMode::Learn:    return bGuidesOn;
+		case EMedXRTrainingMode::Practice: return bHintActive;
+		case EMedXRTrainingMode::Assess:   return false;
+		}
+		return bGuidesOn;
+	}
+
+	/** Practice-mode hint: ghosts show until Now reaches ActiveUntil. */
+	struct FHintTimer
+	{
+		double ActiveUntil = -1.0;
+
+		void Show(double Now, double Seconds) { ActiveUntil = Now + Seconds; }
+		void Cancel() { ActiveUntil = -1.0; }
+		bool IsActive(double Now) const { return Now < ActiveUntil; }
+	};
+
+	/**
+	 * Snap state of one part. Each call returns true when State changed.
+	 * Wrong holds for its full duration even if the part is grabbed again; it then resolves to Held/Near or Ghost.
+	 */
+	struct FTracker
+	{
+		EAnatomySnapState State = EAnatomySnapState::Ghost;
+		bool bHeld = false;
+		double WrongUntil = 0.0;
+
+		bool Grab()
+		{
+			bHeld = true;
+			return State == EAnatomySnapState::Wrong ? false : Set(EAnatomySnapState::Held);
+		}
+
+		/** Called each tick while NeedsUpdate(). DistanceCm is the part-to-target distance. */
+		bool Update(double Now, float DistanceCm, float NearRadiusCm)
+		{
+			const EAnatomySnapState Old = State;
+			if (State == EAnatomySnapState::Wrong && Now >= WrongUntil)
+			{
+				State = bHeld ? EAnatomySnapState::Held : EAnatomySnapState::Ghost;
+			}
+			if (bHeld && (State == EAnatomySnapState::Held || State == EAnatomySnapState::Near))
+			{
+				State = IsNear(DistanceCm, NearRadiusCm) ? EAnatomySnapState::Near : EAnatomySnapState::Held;
+			}
+			return State != Old;
+		}
+
+		/** Release with the snap outcome. bMissed comes from IsMiss(). */
+		bool Release(bool bSnapped, bool bMissed, double Now, double WrongSeconds)
+		{
+			bHeld = false;
+			if (bSnapped)
+			{
+				return Set(EAnatomySnapState::Placed);
+			}
+			if (bMissed)
+			{
+				WrongUntil = Now + WrongSeconds;
+				return Set(EAnatomySnapState::Wrong);
+			}
+			return State == EAnatomySnapState::Wrong ? false : Set(EAnatomySnapState::Ghost);
+		}
+
+		/** Pre-placed from saved progress. */
+		bool ForcePlaced()
+		{
+			bHeld = false;
+			return Set(EAnatomySnapState::Placed);
+		}
+
+		bool NeedsUpdate() const { return bHeld || State == EAnatomySnapState::Wrong; }
+
+	private:
+		bool Set(EAnatomySnapState S)
+		{
+			const bool bChanged = State != S;
+			State = S;
+			return bChanged;
+		}
+	};
+}

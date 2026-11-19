@@ -1,0 +1,17 @@
+<!-- @dsCard group="Ventilator" height=180 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>VitalReadout — preview</title></head>
+<body>
+<div id="root" class="mx-row"></div>
+<script>
+  var M = window.MedXR, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null,
+    h(M.VitalReadout, { label: 'VT', value: 450, unit: 'mL', setpoint: 450 }),
+    h(M.VitalReadout, { label: 'RR', value: 18, unit: 'br/min', setpoint: 14, state: 'changed' }),
+    h(M.VitalReadout, { label: 'PEEP', value: 5, unit: 'cmH2O', setpoint: 5, state: 'confirmed' }),
+    h(M.VitalReadout, { label: 'Ppeak', value: 42, unit: 'cmH2O', state: 'alarm' })
+  ));
+</script>
+</body>
+</html>

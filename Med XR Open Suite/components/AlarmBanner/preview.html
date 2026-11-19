@@ -1,0 +1,16 @@
+<!-- @dsCard group="Feedback" height=340 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>AlarmBanner — preview</title></head>
+<body>
+<div id="root" class="mx-col"></div>
+<script>
+  var M = window.MedXR, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null,
+    h(M.AlarmBanner, { priority: 'high', title: 'High airway pressure' }, 'Ppeak 42 cmH2O exceeds 35. Check the tube for kinks or secretions.'),
+    h(M.AlarmBanner, { priority: 'medium', title: 'Low minute volume' }, 'MV 4.8 L/min. Confirm RR and VT settings.'),
+    h(M.AlarmBanner, { priority: 'low', title: 'Settings not confirmed' }, 'Press Confirm to apply the new RR.')
+  ));
+</script>
+</body>
+</html>

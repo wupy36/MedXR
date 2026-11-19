@@ -1,0 +1,23 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "MedXR UI",
+	"Description": "The Med XR Open Suite design system in UMG: tokens, CommonUI text/button/border styles, components (Button, StepCard, SnapTarget, VitalReadout, Waveform, AlarmBanner, ModuleCard, SegmentedControl), MVVM viewmodels, the hub, settings and pause screens, and world-space panels.",
+	"Category": "MedXR",
+	"CreatedBy": "MedXR",
+	"CanContainContent": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "MedXRUI",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{ "Name": "MedXRCore", "Enabled": true },
+		{ "Name": "CommonUI", "Enabled": true },
+		{ "Name": "ModelViewViewModel", "Enabled": true }
+	]
+}

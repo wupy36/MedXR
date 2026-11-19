@@ -34,8 +34,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Button", meta = (Units = "cm"))
 	float ReleaseDepthCm = 0.2f;
 
+	/** Minimum real time between presses (real time, so it also runs out while the game is paused). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Button", meta = (Units = "s"))
 	float CooldownSeconds = 0.25f;
+
+	/**
+	 * If true the button can be poked while the game is paused (the interactor ignores every other 3D interactable then).
+	 * Only for UI-level controls such as the wrist Menu button, which must be able to close the pause menu.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Button")
+	bool bWorksWhilePaused = false;
 
 	/** If true the button latches on/off on each press. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Button")

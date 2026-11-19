@@ -9,6 +9,6 @@ public class MedXRSuite : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "MedXRCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "MedXRCore", "MedXRUI", "UMG", "CommonUI", "CommonInput", "InputCore", "HeadMountedDisplay" });
 	}
 }

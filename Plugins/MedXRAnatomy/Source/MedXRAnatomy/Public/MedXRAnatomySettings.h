@@ -37,4 +37,19 @@ public:
 	/** Max random yaw applied to scattered parts. Must be reachable with the rotation tolerance and a wrist turn. */
 	UPROPERTY(Config, EditAnywhere, Category = "Layout", meta = (Units = "deg"))
 	float ScatterMaxYawDeg = 40.f;
+
+	/**
+	 * A held part this close to its target is "Near" (amber ring), and a failed release inside it counts as a miss.
+	 * 3 x the design system's xr-snap-radius (3 cm). Measured assembly-local, like the snap tolerances.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Feedback", meta = (ClampMin = "0.5", Units = "cm"))
+	float NearRadiusCm = 9.f;
+
+	/** How long a part shows "Wrong" after a missed placement. */
+	UPROPERTY(Config, EditAnywhere, Category = "Feedback", meta = (ClampMin = "0.1", Units = "s"))
+	float WrongSeconds = 1.5f;
+
+	/** How long a Practice-mode hint shows the ghost targets. */
+	UPROPERTY(Config, EditAnywhere, Category = "Feedback", meta = (ClampMin = "0.5", Units = "s"))
+	float HintSeconds = 4.f;
 };

@@ -1,8 +1,34 @@
 #include "MedXRGameMode.h"
 
+#include "CommonInputModeTypes.h"
+#include "Components/InputComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "IHeadMountedDisplay.h"
+#include "IXRTrackingSystem.h"
+#include "Input/CommonUIActionRouterBase.h"
+#include "InputCoreTypes.h"
 #include "Interaction/MedXRPawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Telemetry/MedXRSessionLogger.h"
+#include "Training/MedXRTrainingSubsystem.h"
+#include "ViewModels/MedXRHubViewModels.h"
+#include "Widgets/Screens/MedXRScreenHost.h"
+#include "World/MedXRWorldPanel.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogMedXRGame, Log, All);
+
+namespace
+{
+	/** Same test as UHeadMountedDisplayFunctionLibrary::IsHeadMountedDisplayEnabled, which lives in the XRBase plugin. */
+	bool IsHMDEnabled()
+	{
+		IHeadMountedDisplay* HMD = (GEngine && GEngine->XRSystem.IsValid()) ? GEngine->XRSystem->GetHMDDevice() : nullptr;
+		return HMD && HMD->IsHMDEnabled();
+	}
+}
 
 AMedXRGameMode::AMedXRGameMode()
 {
@@ -21,6 +47,12 @@ void AMedXRGameMode::StartPlay()
 		}
 	}
 	Super::StartPlay();
+
+	// Every level is entered through TravelTo's fade-out; fade back in from the backdrop colour.
+	if (const UMedXRTrainingSubsystem* Training = UMedXRTrainingSubsystem::Get(this))
+	{
+		Training->FadeIn(this);
+	}
 }
 
 void AMedXRGameMode::BeginPlay()
@@ -32,6 +64,12 @@ void AMedXRGameMode::BeginPlay()
 		if (AMedXRPawn* Pawn = Cast<AMedXRPawn>(PC->GetPawn()))
 		{
 			Pawn->OnReturnToHubRequested.AddDynamic(this, &AMedXRGameMode::HandleReturnToHub);
+			Pawn->OnMenuRequested.AddDynamic(this, &AMedXRGameMode::TogglePause);
+		}
+
+		if (!IsHMDEnabled())
+		{
+			ConfigureDesktopInput(*PC);
 		}
 	}
 }
@@ -51,7 +89,174 @@ void AMedXRGameMode::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
+// ---- Pause menu ----
+
+void AMedXRGameMode::TogglePause()
+{
+	if (bPauseMenuOpen)
+	{
+		ClosePauseMenu();
+	}
+	else
+	{
+		OpenPauseMenu();
+	}
+}
+
+void AMedXRGameMode::OpenPauseMenu()
+{
+	if (bPauseMenuOpen)
+	{
+		return;
+	}
+
+	if (!PausePanel)
+	{
+		// Deferred, so the widget class is in place before the panel component's BeginPlay creates the widget.
+		PausePanel = GetWorld()->SpawnActorDeferred<AMedXRWorldPanel>(AMedXRWorldPanel::StaticClass(), FTransform::Identity,
+			nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!PausePanel)
+		{
+			UE_LOG(LogMedXRGame, Error, TEXT("Pause menu: could not spawn the panel."));
+			return;
+		}
+		PausePanel->SetWidgetClass(UMedXRPauseHost::StaticClass());
+		PausePanel->FinishSpawning(FTransform::Identity);
+	}
+	else
+	{
+		PausePanel->SetActorHiddenInGame(false);
+		PausePanel->SetActorEnableCollision(true);
+	}
+
+	// A fresh viewmodel each time: Context and bInHub are computed in InitializeViewModel.
+	// CreateViewModel deinitialises the previous one, and its command bindings go with it.
+	UMedXRPauseViewModel* ViewModel = Cast<UMedXRPauseViewModel>(PausePanel->CreateViewModel(UMedXRPauseViewModel::StaticClass()));
+	if (ViewModel)
+	{
+		ViewModel->OnResume.AddUObject(this, &AMedXRGameMode::HandlePauseResume);
+		ViewModel->OnRestart.AddUObject(this, &AMedXRGameMode::HandlePauseRestart);
+		ViewModel->OnReturnToHub.AddUObject(this, &AMedXRGameMode::HandlePauseReturnToHub);
+		ViewModel->OnGuidesChanged.AddUObject(this, &AMedXRGameMode::HandlePauseGuidesChanged);
+		if (const AMedXRPawn* Pawn = GetMedXRPawn())
+		{
+			ViewModel->SetbGuidesOn(Pawn->AreGuidesOn());
+		}
+	}
+
+	PausePanel->PlaceInFrontOfPlayer();
+
+	if (!UGameplayStatics::SetGamePaused(this, true))
+	{
+		UE_LOG(LogMedXRGame, Warning, TEXT("Pause menu: the game could not be paused; showing the menu anyway."));
+	}
+	bPauseMenuOpen = true;
+	ApplyDesktopInputConfig(true);
+	UE_LOG(LogMedXRGame, Log, TEXT("Pause menu opened."));
+}
+
+void AMedXRGameMode::ClosePauseMenu()
+{
+	if (!bPauseMenuOpen)
+	{
+		return;
+	}
+	bPauseMenuOpen = false;
+
+	UGameplayStatics::SetGamePaused(this, false);
+	if (PausePanel)
+	{
+		// Hidden components still block traces, so collision goes off too: the pointer must not hit an invisible menu.
+		PausePanel->SetActorHiddenInGame(true);
+		PausePanel->SetActorEnableCollision(false);
+	}
+	ApplyDesktopInputConfig(false);
+	UE_LOG(LogMedXRGame, Log, TEXT("Pause menu closed."));
+}
+
+void AMedXRGameMode::HandlePauseResume()
+{
+	ClosePauseMenu();
+}
+
+void AMedXRGameMode::HandlePauseRestart()
+{
+	ClosePauseMenu();
+	UMedXRTrainingSubsystem* Training = UMedXRTrainingSubsystem::Get(this);
+	if (Training && Training->GetCurrentModule())
+	{
+		Training->RestartCurrentModule();
+	}
+	else
+	{
+		UE_LOG(LogMedXRGame, Warning, TEXT("Pause menu: Restart with no current module; ignored."));
+	}
+}
+
+void AMedXRGameMode::HandlePauseReturnToHub()
+{
+	ClosePauseMenu();
+	HandleReturnToHub();
+}
+
+void AMedXRGameMode::HandlePauseGuidesChanged()
+{
+	const UMedXRPauseViewModel* ViewModel = PausePanel ? PausePanel->GetViewModelAs<UMedXRPauseViewModel>() : nullptr;
+	AMedXRPawn* Pawn = GetMedXRPawn();
+	if (ViewModel && Pawn)
+	{
+		Pawn->SetGuidesOn(ViewModel->GetbGuidesOn());
+	}
+}
+
+AMedXRPawn* AMedXRGameMode::GetMedXRPawn() const
+{
+	return Cast<AMedXRPawn>(UGameplayStatics::GetPlayerPawn(this, 0));
+}
+
+// ----
+
 void AMedXRGameMode::HandleReturnToHub()
 {
 	UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/MedXR/Maps/Hub")));
+}
+
+void AMedXRGameMode::ConfigureDesktopInput(APlayerController& PC)
+{
+	bDesktop = true;
+	PC.SetShowMouseCursor(true);
+
+	FInputModeGameAndUI InputMode;
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	InputMode.SetHideCursorDuringCapture(false);
+	PC.SetInputMode(InputMode);
+	ApplyDesktopInputConfig(false);
+
+	// Escape toggles the pause menu in standalone. In PIE the editor takes Escape (stop PIE), so M does too.
+	DesktopInput = NewObject<UInputComponent>(this, TEXT("MedXRDesktopInput"));
+	DesktopInput->BindKey(EKeys::Escape, IE_Pressed, this, &AMedXRGameMode::TogglePause).bExecuteWhenPaused = true;
+	DesktopInput->BindKey(EKeys::M, IE_Pressed, this, &AMedXRGameMode::TogglePause).bExecuteWhenPaused = true;
+	PC.PushInputComponent(DesktopInput);
+
+	UE_LOG(LogMedXRGame, Log, TEXT("No HMD: desktop input (mouse cursor, GameAndUI; Escape/M = pause menu)."));
+}
+
+void AMedXRGameMode::ApplyDesktopInputConfig(bool bMenuOpen) const
+{
+	if (!bDesktop)
+	{
+		return; // in the headset the widget interaction rays drive the UI; there is no cursor to configure
+	}
+	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	const ULocalPlayer* LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
+	UCommonUIActionRouterBase* Router = LocalPlayer ? LocalPlayer->GetSubsystem<UCommonUIActionRouterBase>() : nullptr;
+	if (!Router)
+	{
+		return;
+	}
+	// "All", not "Menu": Menu would block the game input component, and with it Escape/M closing the menu.
+	const FUIInputConfig Config = bMenuOpen
+		? FUIInputConfig(ECommonInputMode::All, EMouseCaptureMode::NoCapture, EMouseLockMode::DoNotLock, false)
+		: FUIInputConfig(ECommonInputMode::All, EMouseCaptureMode::CaptureDuringMouseDown, EMouseLockMode::DoNotLock, false);
+	Router->SetActiveUIInputConfig(Config, this);
 }

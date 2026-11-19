@@ -45,7 +45,7 @@ void UMedXRPokeButtonComponent::OnPokeUpdate(UMedXRInteractorComponent* Interact
 	if (!bPressed && bArmed && Depth >= PressDepthCm)
 	{
 		bPressed = true;
-		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		const double Now = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
 		if (LastPressTime < 0.0 || Now - LastPressTime >= CooldownSeconds)
 		{
 			LastPressTime = Now;

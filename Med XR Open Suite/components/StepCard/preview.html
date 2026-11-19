@@ -1,0 +1,16 @@
+<!-- @dsCard group="Guidance" height=320 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>StepCard — preview</title></head>
+<body>
+<div id="root" class="mx-row"></div>
+<script>
+  var M = window.MedXR, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null,
+    h(M.StepCard, { module: 'Anatomy Assembly', step: 2, total: 5, title: 'Place the left femur',
+      actions: [h(M.Button, { key: 'h' }, 'Hint'), h(M.Button, { key: 'n', variant: 'primary' }, 'Next')] },
+      'Grab the femur from the tray and bring its head into the hip socket. The outline turns teal when it locks.')
+  ));
+</script>
+</body>
+</html>

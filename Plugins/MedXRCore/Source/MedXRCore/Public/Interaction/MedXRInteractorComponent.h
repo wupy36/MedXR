@@ -8,6 +8,8 @@
 class IMedXRInputSource;
 class IMedXRInteractable;
 class APlayerController;
+class UStaticMeshComponent;
+class UWidgetInteractionComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnMedXRInputSourceChanged, UMedXRInteractorComponent*, Interactor, FName, NewSource);
 
@@ -52,6 +54,17 @@ public:
 	/** Drop whatever is held (e.g. when another hand takes it, or a level unloads). */
 	void ForceRelease();
 
+	// ---- World-space UI ----
+	/**
+	 * Lets this hand point at world-space panels. The pointer traces along its own forward axis; the interactor
+	 * moves it with the hand, presses it with select when no 3D interactable is in reach, and plays the UI haptics.
+	 * RayVisual (optional) is a unit cylinder along +X that is shown and stretched while the ray is on a panel.
+	 */
+	void SetWidgetPointer(UWidgetInteractionComponent* InPointer, UStaticMeshComponent* InRayVisual);
+
+	UFUNCTION(BlueprintPure, Category = "MedXR")
+	bool IsPointingAtWidget() const;
+
 	// ---- Haptics ----
 	UFUNCTION(BlueprintCallable, Category = "MedXR|Haptics")
 	void PlayHaptic(float Amplitude, float DurationSeconds, float Frequency = 1.f);
@@ -69,7 +82,12 @@ private:
 	void PollInput();
 	void UpdateHover();
 	void UpdateSelect(float DeltaTime);
-	void UpdatePoke();
+	/** bPausedOnly: only buttons flagged bWorksWhilePaused can be poked (the game is paused). */
+	void UpdatePoke(bool bPausedOnly = false);
+	void UpdateWidgetPointer();
+	void UpdateGrabEdges(bool& bOutPressed, bool& bOutReleased);
+	void ReleaseWidgetPress();
+	float GetHapticScale() const;
 
 	IMedXRInteractable* FindBestInteractable(const FVector& Center, float Radius, bool bPokeables) const;
 	static IMedXRInteractable* ResolveInteractable(UPrimitiveComponent* Hit, bool bPokeables);
@@ -90,4 +108,9 @@ private:
 	TWeakObjectPtr<UObject> PokedObject;
 
 	FTimerHandle HapticStopTimer;
+
+	TWeakObjectPtr<UWidgetInteractionComponent> WidgetPointer;
+	TWeakObjectPtr<UStaticMeshComponent> RayVisual;
+	bool bWidgetPressed = false;
+	bool bWasOverInteractableWidget = false;
 };

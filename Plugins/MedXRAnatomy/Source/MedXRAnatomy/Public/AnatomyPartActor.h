@@ -25,8 +25,13 @@ public:
 
 	UMedXRGrabbableComponent* GetGrabbable() const { return Grabbable; }
 	UStaticMeshComponent* GetMeshComponent() const { return MeshComponent; }
+
+	/** Index into the assembly definition's Parts (also what saved progress stores). */
+	UFUNCTION(BlueprintPure, Category = "MedXR|Anatomy")
 	int32 GetPartIndex() const { return PartIndex; }
-	const FText& GetLabel() const { return Label; }
+
+	UFUNCTION(BlueprintPure, Category = "MedXR|Anatomy")
+	FText GetLabel() const { return Label; }
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "MedXR")

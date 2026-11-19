@@ -6,14 +6,20 @@
 #include "GameFramework/PlayerController.h"
 #include "Input/MedXRInputSource.h"
 #include "Interaction/MedXRInteractable.h"
+#include "Interaction/MedXRPokeButtonComponent.h"
 #include "MedXRCore.h"
 #include "MedXRSettings.h"
 #include "TimerManager.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/WidgetInteractionComponent.h"
+#include "InputCoreTypes.h"
+#include "Training/MedXRTrainingSubsystem.h"
 
 UMedXRInteractorComponent::UMedXRInteractorComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.TickGroup = TG_PrePhysics;
+	PrimaryComponentTick.bTickEvenWhenPaused = true; // the UI pointer must work while the wrist menu pauses the game
 }
 
 void UMedXRInteractorComponent::BeginPlay()
@@ -23,6 +29,7 @@ void UMedXRInteractorComponent::BeginPlay()
 
 void UMedXRInteractorComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ReleaseWidgetPress();
 	ForceRelease();
 	if (UWorld* World = GetWorld())
 	{
@@ -50,13 +57,132 @@ void UMedXRInteractorComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	PollInput();
 	if (!State.bTracked)
 	{
+		ReleaseWidgetPress();
+		if (UStaticMeshComponent* Ray = RayVisual.Get())
+		{
+			Ray->SetVisibility(false);
+		}
 		return;
 	}
 
 	SetWorldLocationAndRotation(State.Pose.GetLocation(), State.Pose.GetRotation());
+
+	// While paused (wrist menu open) only the UI pointer and bWorksWhilePaused buttons work; the scene stays frozen.
+	const UWorld* World = GetWorld();
+	if (World && World->IsPaused())
+	{
+		UpdatePoke(/*bPausedOnly*/ true);
+		UpdateWidgetPointer();
+		bool bPressed = false, bReleased = false;
+		UpdateGrabEdges(bPressed, bReleased);
+		if (bPressed && IsPointingAtWidget())
+		{
+			WidgetPointer->PressPointerKey(EKeys::LeftMouseButton);
+			bWidgetPressed = true;
+			PlayHaptic(GetDefault<UMedXRSettings>()->HapticUIPressAmplitude, GetDefault<UMedXRSettings>()->HapticGrabDuration);
+		}
+		else if (bReleased)
+		{
+			ReleaseWidgetPress();
+		}
+		return;
+	}
+
 	UpdatePoke();
 	UpdateHover();
+	UpdateWidgetPointer();
 	UpdateSelect(DeltaTime);
+}
+
+void UMedXRInteractorComponent::SetWidgetPointer(UWidgetInteractionComponent* InPointer, UStaticMeshComponent* InRayVisual)
+{
+	WidgetPointer = InPointer;
+	RayVisual = InRayVisual;
+	if (InPointer)
+	{
+		// The pointer traces in its own tick, so it must run after this component has moved to the hand.
+		InPointer->AddTickPrerequisiteComponent(this);
+		InPointer->PrimaryComponentTick.bTickEvenWhenPaused = true;
+	}
+	if (InRayVisual)
+	{
+		InRayVisual->SetVisibility(false);
+	}
+}
+
+bool UMedXRInteractorComponent::IsPointingAtWidget() const
+{
+	const UWidgetInteractionComponent* Pointer = WidgetPointer.Get();
+	return Pointer && Pointer->IsOverInteractableWidget();
+}
+
+void UMedXRInteractorComponent::UpdateWidgetPointer()
+{
+	UWidgetInteractionComponent* Pointer = WidgetPointer.Get();
+	if (!Pointer)
+	{
+		return;
+	}
+
+	// A held object or a 3D interactable in reach owns the hand; the ray stays out of the way.
+	const bool bHandBusy = HeldObject.IsValid() || HoveredObject.IsValid();
+	Pointer->bEnableHitTesting = !bHandBusy;
+
+	const bool bOverPanel = !bHandBusy && Pointer->IsOverHitTestVisibleWidget();
+	if (UStaticMeshComponent* Ray = RayVisual.Get())
+	{
+		Ray->SetVisibility(bOverPanel);
+		if (bOverPanel)
+		{
+			const float Length = FMath::Max(1.f, static_cast<float>(Pointer->GetLastHitResult().Distance));
+			const float Thickness = GetDefault<UMedXRSettings>()->PointerRayThicknessCm / 100.f;
+			// Basic-shape cylinder: 100 units tall along its Z, centred. The visual is rotated so Z runs along +X.
+			Ray->SetRelativeScale3D(FVector(Thickness, Thickness, Length / 100.f));
+			Ray->SetRelativeLocation(FVector(Length * 0.5f, 0.f, 0.f));
+		}
+	}
+
+	const bool bOverInteractable = !bHandBusy && Pointer->IsOverInteractableWidget();
+	if (bOverInteractable && !bWasOverInteractableWidget)
+	{
+		PlayHaptic(GetDefault<UMedXRSettings>()->HapticUIHoverAmplitude, GetDefault<UMedXRSettings>()->HapticTickDuration);
+	}
+	bWasOverInteractableWidget = bOverInteractable;
+}
+
+void UMedXRInteractorComponent::UpdateGrabEdges(bool& bOutPressed, bool& bOutReleased)
+{
+	const UMedXRSettings* Settings = GetDefault<UMedXRSettings>();
+	const float Grab = GetGrabValue();
+	const bool bWasDown = bGrabDown;
+	if (!bGrabDown && Grab >= Settings->SelectPressThreshold)
+	{
+		bGrabDown = true;
+	}
+	else if (bGrabDown && Grab <= Settings->SelectReleaseThreshold)
+	{
+		bGrabDown = false;
+	}
+	bOutPressed = bGrabDown && !bWasDown;
+	bOutReleased = !bGrabDown && bWasDown;
+}
+
+void UMedXRInteractorComponent::ReleaseWidgetPress()
+{
+	if (bWidgetPressed)
+	{
+		bWidgetPressed = false;
+		if (UWidgetInteractionComponent* Pointer = WidgetPointer.Get())
+		{
+			Pointer->ReleasePointerKey(EKeys::LeftMouseButton);
+		}
+	}
+}
+
+float UMedXRInteractorComponent::GetHapticScale() const
+{
+	const UMedXRTrainingSubsystem* Training = UMedXRTrainingSubsystem::Get(this);
+	return Training ? Training->GetComfort().GetHapticScale() : 1.f;
 }
 
 void UMedXRInteractorComponent::PollInput()
@@ -204,35 +330,30 @@ void UMedXRInteractorComponent::UpdateHover()
 
 void UMedXRInteractorComponent::UpdateSelect(float DeltaTime)
 {
-	const UMedXRSettings* Settings = GetDefault<UMedXRSettings>();
-	const float Grab = GetGrabValue();
+	bool bPressed = false, bReleased = false;
+	UpdateGrabEdges(bPressed, bReleased);
 
-	const bool bWasDown = bGrabDown;
-	if (!bGrabDown && Grab >= Settings->SelectPressThreshold)
+	if (bPressed)
 	{
-		bGrabDown = true;
-	}
-	else if (bGrabDown && Grab <= Settings->SelectReleaseThreshold)
-	{
-		bGrabDown = false;
-	}
-
-	if (bGrabDown && !bWasDown)
-	{
-		if (IMedXRInteractable* Target = AsInteractable(HoveredObject))
+		IMedXRInteractable* Target = AsInteractable(HoveredObject);
+		if (Target && Target->CanSelect(this))
 		{
-			if (Target->CanSelect(this))
-			{
-				Target->OnHoverEnd(this);
-				HeldObject = HoveredObject;
-				HoveredObject.Reset();
-				Target->OnSelect(this);
-				PlayHapticGrab();
-			}
+			Target->OnHoverEnd(this);
+			HeldObject = HoveredObject;
+			HoveredObject.Reset();
+			Target->OnSelect(this);
+			PlayHapticGrab();
+		}
+		else if (IsPointingAtWidget())
+		{
+			WidgetPointer->PressPointerKey(EKeys::LeftMouseButton);
+			bWidgetPressed = true;
+			PlayHaptic(GetDefault<UMedXRSettings>()->HapticUIPressAmplitude, GetDefault<UMedXRSettings>()->HapticGrabDuration);
 		}
 	}
-	else if (!bGrabDown && bWasDown)
+	else if (bReleased)
 	{
+		ReleaseWidgetPress();
 		ForceRelease();
 	}
 
@@ -242,9 +363,18 @@ void UMedXRInteractorComponent::UpdateSelect(float DeltaTime)
 	}
 }
 
-void UMedXRInteractorComponent::UpdatePoke()
+void UMedXRInteractorComponent::UpdatePoke(bool bPausedOnly)
 {
 	IMedXRInteractable* NewPoke = FindBestInteractable(State.PokeTip, GetDefault<UMedXRSettings>()->PokeRadiusCm, true);
+
+	if (bPausedOnly && NewPoke)
+	{
+		const UMedXRPokeButtonComponent* Button = Cast<UMedXRPokeButtonComponent>(Cast<UObject>(NewPoke));
+		if (!Button || !Button->bWorksWhilePaused)
+		{
+			NewPoke = nullptr;
+		}
+	}
 
 	// Ignore buttons riding on this same hand (e.g. the wrist menu): only the other hand can press them.
 	if (NewPoke)
@@ -300,7 +430,12 @@ void UMedXRInteractorComponent::PlayHaptic(float Amplitude, float DurationSecond
 		return;
 	}
 
-	PC->SetHapticsByValue(Frequency, FMath::Clamp(Amplitude, 0.f, 1.f), Hand);
+	const float Scaled = FMath::Clamp(Amplitude * GetHapticScale(), 0.f, 1.f);
+	if (Scaled <= 0.f)
+	{
+		return;
+	}
+	PC->SetHapticsByValue(Frequency, Scaled, Hand);
 	World->GetTimerManager().SetTimer(HapticStopTimer, this, &UMedXRInteractorComponent::StopHaptics, FMath::Max(DurationSeconds, 0.005f), false);
 }
 

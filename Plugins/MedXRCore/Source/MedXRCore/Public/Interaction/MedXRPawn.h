@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "Input/MedXRInputSource.h"
+#include "Training/MedXRTrainingTypes.h"
 #include "MedXRPawn.generated.h"
 
 class UCameraComponent;
@@ -11,8 +12,10 @@ class UMedXRPokeButtonComponent;
 class UStaticMeshComponent;
 class UTextRenderComponent;
 class UInputMappingContext;
+class UWidgetInteractionComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnMedXRReturnToHub);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnMedXRMenuRequested);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMedXRWristToggle, bool, bOn);
 
 /**
@@ -31,6 +34,28 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "MedXR")
 	FOnMedXRReturnToHub OnReturnToHubRequested;
+
+	/** Wrist Menu button. The game mode opens the pause panel. */
+	UPROPERTY(BlueprintAssignable, Category = "MedXR")
+	FOnMedXRMenuRequested OnMenuRequested;
+
+	UFUNCTION(BlueprintCallable, Category = "MedXR")
+	void RequestReturnToHub() { OnReturnToHubRequested.Broadcast(); }
+
+	/** Current state of the wrist Guides toggle. */
+	UFUNCTION(BlueprintPure, Category = "MedXR")
+	bool AreGuidesOn() const;
+
+	/** Sets the Guides toggle (e.g. from the pause panel) and notifies stations. */
+	UFUNCTION(BlueprintCallable, Category = "MedXR")
+	void SetGuidesOn(bool bOn);
+
+	/** Seated height offset and which wrist carries the menu. Called on BeginPlay and whenever settings change. */
+	void ApplyComfort(const FMedXRComfortSettings& Comfort);
+
+	/** Camera (HMD) transform, for placing panels in front of the learner. */
+	UFUNCTION(BlueprintPure, Category = "MedXR")
+	FTransform GetViewTransform() const;
 
 	/** Generic wrist toggle (stations decide its meaning, e.g. ghost targets on/off). */
 	UPROPERTY(BlueprintAssignable, Category = "MedXR")
@@ -52,7 +77,7 @@ private:
 	void CreateInputSources();
 
 	UFUNCTION()
-	void HandleHubPressed(UMedXRPokeButtonComponent* Button);
+	void HandleMenuPressed(UMedXRPokeButtonComponent* Button);
 
 	UFUNCTION()
 	void HandleTogglePressed(UMedXRPokeButtonComponent* Button);
@@ -78,14 +103,26 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "MedXR|Wrist")
 	TObjectPtr<USceneComponent> WristMenu;
 
+	UPROPERTY(VisibleAnywhere, Category = "MedXR|UI")
+	TObjectPtr<UWidgetInteractionComponent> LeftPointer;
+
+	UPROPERTY(VisibleAnywhere, Category = "MedXR|UI")
+	TObjectPtr<UWidgetInteractionComponent> RightPointer;
+
+	UPROPERTY(VisibleAnywhere, Category = "MedXR|UI")
+	TObjectPtr<UStaticMeshComponent> LeftRay;
+
+	UPROPERTY(VisibleAnywhere, Category = "MedXR|UI")
+	TObjectPtr<UStaticMeshComponent> RightRay;
+
 	UPROPERTY(VisibleAnywhere, Category = "MedXR|Wrist")
-	TObjectPtr<UMedXRPokeButtonComponent> HubButton;
+	TObjectPtr<UMedXRPokeButtonComponent> MenuButton;
 
 	UPROPERTY(VisibleAnywhere, Category = "MedXR|Wrist")
 	TObjectPtr<UMedXRPokeButtonComponent> ToggleButton;
 
 	UPROPERTY(VisibleAnywhere, Category = "MedXR|Wrist")
-	TObjectPtr<UTextRenderComponent> HubLabel;
+	TObjectPtr<UTextRenderComponent> MenuLabel;
 
 	UPROPERTY(VisibleAnywhere, Category = "MedXR|Wrist")
 	TObjectPtr<UTextRenderComponent> ToggleLabel;
@@ -93,6 +130,9 @@ private:
 	/** Keeps the loaded Enhanced Input assets alive. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UObject>> LoadedInputAssets;
+
+	FDelegateHandle ComfortHandle;
+	float StandingOriginZ = 0.f;
 
 	TUniquePtr<IMedXRInputSource> ControllerSource;
 	TUniquePtr<IMedXRInputSource> HandSource;

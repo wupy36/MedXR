@@ -1,0 +1,18 @@
+<!-- @dsCard group="Anatomy" height=180 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>SnapTarget — preview</title></head>
+<body>
+<div id="root" class="mx-row"></div>
+<script>
+  var M = window.MedXR, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null,
+    h(M.SnapTarget, { state: 'ghost', label: 'Left femur' }),
+    h(M.SnapTarget, { state: 'held', label: 'Left femur' }),
+    h(M.SnapTarget, { state: 'near', label: 'Left femur', hint: '2 cm · rotate 10°' }),
+    h(M.SnapTarget, { state: 'placed', label: 'Left femur' }),
+    h(M.SnapTarget, { state: 'wrong', label: 'Left femur', hint: 'try the other hip' })
+  ));
+</script>
+</body>
+</html>

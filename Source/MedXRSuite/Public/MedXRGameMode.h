@@ -4,9 +4,15 @@
 #include "GameFramework/GameModeBase.h"
 #include "MedXRGameMode.generated.h"
 
+class AMedXRPawn;
+class AMedXRWorldPanel;
+class UInputComponent;
+
 /**
  * Game mode shared by the hub and both stations.
- * Owns: default pawn selection and the session lifecycle per level.
+ * Owns: default pawn selection, the session lifecycle per level, the level fade-in, desktop input mode and the pause menu.
+ * Pause menu: the wrist Menu button (and Escape or M on desktop) toggles it. Opening spawns, or shows again, a world panel
+ * hosting UMedXRPauseHost in front of the player with a fresh UMedXRPauseViewModel, then pauses; closing unpauses and hides it.
  * Must not: contain station logic (that lives in the station plugins).
  * Threading: game thread only.
  */
@@ -26,7 +32,38 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
+	/** Wrist Menu button / Escape: opens the pause menu, or closes it if open. */
+	UFUNCTION()
+	void TogglePause();
+
+	void OpenPauseMenu();
+	void ClosePauseMenu();
+	bool IsPauseMenuOpen() const { return bPauseMenuOpen; }
+
 private:
 	UFUNCTION()
 	void HandleReturnToHub();
+
+	// Pause viewmodel commands.
+	void HandlePauseResume();
+	void HandlePauseRestart();
+	void HandlePauseReturnToHub();
+	void HandlePauseGuidesChanged();
+
+	AMedXRPawn* GetMedXRPawn() const;
+
+	/** No HMD (desktop testing): visible mouse cursor and GameAndUI input; Escape and M toggle the pause menu. */
+	void ConfigureDesktopInput(APlayerController& PC);
+
+	/** Desktop only: CommonUI input config for the open (UI only, free cursor) or closed (game and UI) pause menu. */
+	void ApplyDesktopInputConfig(bool bMenuOpen) const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AMedXRWorldPanel> PausePanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputComponent> DesktopInput;
+
+	bool bPauseMenuOpen = false;
+	bool bDesktop = false;
 };

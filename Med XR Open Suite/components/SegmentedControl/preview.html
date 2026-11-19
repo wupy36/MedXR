@@ -1,0 +1,17 @@
+<!-- @dsCard group="Hub" height=120 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>SegmentedControl — preview</title></head>
+<body>
+<div id="root" class="mx-row"></div>
+<script>
+  var M = window.MedXR, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null,
+    h(M.SegmentedControl, { label: 'Mode', value: 'learn', options: [
+      { value: 'learn', label: 'Learn', hint: 'Guided, hints on' },
+      { value: 'practice', label: 'Practice', hint: 'Hints on request' },
+      { value: 'assess', label: 'Assess', hint: 'Scored, no hints' } ] })
+  ));
+</script>
+</body>
+</html>

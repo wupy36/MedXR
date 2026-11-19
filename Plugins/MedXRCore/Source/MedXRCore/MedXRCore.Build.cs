@@ -25,6 +25,9 @@ public class MedXRCore : ModuleRules
 			"EnhancedInput",
 			"Json",
 			"JsonUtilities",
+			"UMG",
+			"Slate",
+			"SlateCore",
 		});
 	}
 }

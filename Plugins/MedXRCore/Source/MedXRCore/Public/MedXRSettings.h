@@ -71,6 +71,41 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Haptics", meta = (Units = "s"))
 	float HapticTickDuration = 0.015f;
 
+	/** Light pulse when a ray first lands on a button (design system: Button hover). */
+	UPROPERTY(Config, EditAnywhere, Category = "Haptics", meta = (ClampMin = "0", ClampMax = "1"))
+	float HapticUIHoverAmplitude = 0.3f;
+
+	/** Firm pulse when a UI button is pressed (design system: Button press). */
+	UPROPERTY(Config, EditAnywhere, Category = "Haptics", meta = (ClampMin = "0", ClampMax = "1"))
+	float HapticUIPressAmplitude = 1.0f;
+
+	// ---- World-space UI pointer ----
+	/** Ray length for pointing at world-space panels. */
+	UPROPERTY(Config, EditAnywhere, Category = "UI Pointer", meta = (ClampMin = "10", Units = "cm"))
+	float PointerMaxDistanceCm = 400.f;
+
+	/** Pitch of the ray relative to the grip pose. OpenXR grip X runs along the handle, so the ray is tilted down to point where the hand aims. */
+	UPROPERTY(Config, EditAnywhere, Category = "UI Pointer", meta = (Units = "deg"))
+	float PointerPitchOffsetDeg = -35.f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "UI Pointer", meta = (ClampMin = "0.05", Units = "cm"))
+	float PointerRayThicknessCm = 0.3f;
+
+	// ---- Comfort and travel ----
+	/** View raise for seated play (comfort setting). */
+	UPROPERTY(Config, EditAnywhere, Category = "Comfort", meta = (Units = "cm"))
+	float SeatedHeightOffsetCm = 45.f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Comfort", meta = (ClampMin = "0", Units = "s"))
+	float FadeSeconds = 0.4f;
+
+	/** Fade colour: the design system's surface-000 (never pure black on OLED). */
+	UPROPERTY(Config, EditAnywhere, Category = "Comfort")
+	FLinearColor FadeColor = FLinearColor::FromSRGBColor(FColor(0x0e, 0x14, 0x18));
+
+	UPROPERTY(Config, EditAnywhere, Category = "Comfort", meta = (AllowedClasses = "/Script/Engine.World"))
+	TSoftObjectPtr<UWorld> HubLevel = TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/MedXR/Maps/Hub.Hub")));
+
 	// ---- Enhanced Input assets (created by Content/Python/medxr_bootstrap.py) ----
 	// OpenXR builds its action sets from mapping contexts listed in Enhanced Input's Default Mapping Contexts
 	// at session start, so these must be assets. If they are missing, the controller source falls back to raw keys.

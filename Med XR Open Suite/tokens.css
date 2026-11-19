@@ -1,0 +1,84 @@
+/* Med XR Open Suite — generated from tokens.json */
+:root, [data-theme="headset"] {
+  --surface-000: #0e1418; /* Scene-space backdrop behind panels and the deepest panel layer. Never pure black: OLED headsets smear true black during head motion. */
+  --surface-100: #16202a; /* Default world-space panel background (instruction cards, ventilator UI chassis). Ground for ink and ink-muted. */
+  --surface-200: #22303c; /* Raised elements on surface-100: buttons at rest, list rows, setting dials. Ink and ink-muted stay legible on it. */
+  --ink: #e6edf2; /* Primary text and icons on surface-000/100/200. Off-white on purpose: pure white blooms through headset lenses. */
+  --ink-muted: #9fb0bd; /* Secondary text, units (cmH2O, mL), captions, disabled labels on surface-100/200. */
+  --brand-teal: #2fc6b4; /* Primary action and success: pressed buttons, valid snap ghost, correctly placed bone outline, confirmed ventilator setting. Text on it uses surface-000. */
+  --bone: #e9dcc0; /* Anatomy accent: grabbed bone highlight, anatomical labels and leader lines in the Assembly module. Not used for UI state. */
+  --signal-amber: #f2b33d; /* Attention: hover/near-target snap, medium-priority ventilator alarm, a setting changed but not confirmed. Pair with a shape or haptic, never colour alone. */
+  --signal-red: #ff5a52; /* High-priority alarm and wrong placement only. Always paired with an icon, a pulse and a sound; never decorative. */
+  --signal-cyan: #4fb3ff; /* Information and data: flow waveform, low-priority advisories, tutorial pointers. Distinct from brand-teal by lightness, so both can sit on one panel. */
+}
+:root {
+  --space-2: 8px; /* Icon-to-label gap, gap between a value and its unit. */
+  --space-4: 16px; /* Gap between buttons; padding inside rows. */
+  --space-6: 24px; /* Panel inner padding. */
+  --space-8: 32px; /* Gap between panel sections; outer margin of a panel's content. */
+  --radius-sm: 6px; /* Chips, value fields, small toggles. */
+  --radius-md: 12px; /* Buttons, rows, dials' value windows. */
+  --radius-lg: 24px; /* World-space panels. */
+  --xr-panel-distance: 1.25m; /* Default distance from the HMD to instruction and ventilator panels (comfortable range 1.0–1.5 m). */
+  --xr-target-min: 64px; /* Minimum poke/ray hit target for any button or dial at panel distance. */
+  --xr-snap-radius: 3cm; /* Bone snaps when its socket is within this distance of the target socket. */
+  --xr-snap-angle: 15deg; /* Bone snaps only when its rotation is within this angle of the target. */
+  --font-sans: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --text-display: 700 48px/52px var(--font-sans); /* Module title on the hub and the start card of each module. */
+  --text-title: 700 32px/38px var(--font-sans); /* Panel titles. */
+  --text-heading: 700 24px/30px var(--font-sans); /* Step headers and section heads inside a panel. */
+  --text-body: 400 20px/28px var(--font-sans); /* Instructions and feedback. The smallest size for anything a learner must read. */
+  --text-label: 700 18px/24px var(--font-sans); /* Button and dial labels; 0.04em tracking when set in caps. */
+  --text-caption: 400 16px/22px var(--font-sans); /* Units, anatomy leader-line labels, hints. Not for instructions. */
+  --text-vital: 600 40px/44px var(--font-mono); /* Live ventilator numerics (VT, RR, PEEP, FiO2, Ppeak). Tabular figures so values do not jitter as they update. */
+}
+.display {
+  font-family: var(--font-sans);
+  font-size: 48px;
+  line-height: 52px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.title {
+  font-family: var(--font-sans);
+  font-size: 32px;
+  line-height: 38px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.heading {
+  font-family: var(--font-sans);
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.label {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.caption {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.vital {
+  font-family: var(--font-mono);
+  font-size: 40px;
+  line-height: 44px;
+  font-weight: 600;
+  letter-spacing: 0;
+}

@@ -1,6 +1,8 @@
 #include "Interaction/MedXRPawn.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/WidgetInteractionComponent.h"
+#include "Training/MedXRTrainingSubsystem.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -51,6 +53,28 @@ AMedXRPawn::AMedXRPawn()
 	MakeHand(TEXT("LeftInteractor"), TEXT("LeftVisual"), EControllerHand::Left, LeftInteractor, LeftVisual);
 	MakeHand(TEXT("RightInteractor"), TEXT("RightVisual"), EControllerHand::Right, RightInteractor, RightVisual);
 
+	// World-space UI: one ray per hand. The interactor drives press/release and haptics.
+	auto MakePointer = [&](const TCHAR* Name, const TCHAR* RayName, int32 PointerIndex, UMedXRInteractorComponent* Parent,
+		TObjectPtr<UWidgetInteractionComponent>& OutPointer, TObjectPtr<UStaticMeshComponent>& OutRay)
+	{
+		OutPointer = CreateDefaultSubobject<UWidgetInteractionComponent>(Name);
+		OutPointer->SetupAttachment(Parent);
+		OutPointer->PointerIndex = PointerIndex;  // each hand is its own pointer for the same virtual user
+		OutPointer->VirtualUserIndex = 0;
+		OutPointer->TraceChannel = ECC_Visibility;
+		OutPointer->bShowDebug = false;
+
+		OutRay = CreateDefaultSubobject<UStaticMeshComponent>(RayName);
+		OutRay->SetupAttachment(OutPointer);
+		OutRay->SetStaticMesh(Cylinder.Object);
+		OutRay->SetRelativeRotation(FRotator(-90, 0, 0)); // cylinder Z -> pointer +X
+		OutRay->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		OutRay->SetCastShadow(false);
+		OutRay->SetVisibility(false);
+	};
+	MakePointer(TEXT("LeftPointer"), TEXT("LeftRay"), 0, LeftInteractor, LeftPointer, LeftRay);
+	MakePointer(TEXT("RightPointer"), TEXT("RightRay"), 1, RightInteractor, RightPointer, RightRay);
+
 	// Wrist menu: world-scale buttons on the inside of the left wrist, pressed by the right hand.
 	WristMenu = CreateDefaultSubobject<USceneComponent>(TEXT("WristMenu"));
 	WristMenu->SetupAttachment(LeftInteractor);
@@ -74,10 +98,11 @@ AMedXRPawn::AMedXRPawn()
 		OutLabel->SetWorldSize(1.0f);
 		OutLabel->SetText(Text);
 	};
-	MakeButton(TEXT("HubButton"), TEXT("HubLabel"), FVector(0, -2.0, 0), NSLOCTEXT("MedXR", "Hub", "Hub"), HubButton, HubLabel);
+	MakeButton(TEXT("MenuButton"), TEXT("MenuLabel"), FVector(0, -2.0, 0), NSLOCTEXT("MedXR", "Menu", "Menu"), MenuButton, MenuLabel);
 	MakeButton(TEXT("ToggleButton"), TEXT("ToggleLabel"), FVector(0, 2.0, 0), NSLOCTEXT("MedXR", "Guides", "Guides"), ToggleButton, ToggleLabel);
 	ToggleButton->bToggle = true;
 	ToggleButton->bToggledOn = true;
+	MenuButton->bWorksWhilePaused = true; // it opens and closes the pause menu
 }
 
 void AMedXRPawn::PossessedBy(AController* NewController)
@@ -104,13 +129,70 @@ void AMedXRPawn::BeginPlay()
 		CreateInputSources();
 	}
 
-	HubButton->OnPressed.AddDynamic(this, &AMedXRPawn::HandleHubPressed);
+	MenuButton->OnPressed.AddDynamic(this, &AMedXRPawn::HandleMenuPressed);
 	ToggleButton->OnPressed.AddDynamic(this, &AMedXRPawn::HandleTogglePressed);
+
+	const UMedXRSettings* Settings = GetDefault<UMedXRSettings>();
+	for (UWidgetInteractionComponent* Pointer : { LeftPointer.Get(), RightPointer.Get() })
+	{
+		Pointer->InteractionDistance = Settings->PointerMaxDistanceCm;
+		Pointer->SetRelativeRotation(FRotator(Settings->PointerPitchOffsetDeg, 0, 0));
+	}
+	LeftInteractor->SetWidgetPointer(LeftPointer, LeftRay);
+	RightInteractor->SetWidgetPointer(RightPointer, RightRay);
+
+	StandingOriginZ = VROrigin->GetRelativeLocation().Z;
+	if (UMedXRTrainingSubsystem* Training = UMedXRTrainingSubsystem::Get(this))
+	{
+		ApplyComfort(Training->GetComfort());
+		ComfortHandle = Training->OnComfortChanged.AddUObject(this, &AMedXRPawn::ApplyComfort);
+	}
+}
+
+void AMedXRPawn::ApplyComfort(const FMedXRComfortSettings& Comfort)
+{
+	// Seated: lift the tracking origin so a seated learner sees the stations at standing height.
+	FVector Origin = VROrigin->GetRelativeLocation();
+	Origin.Z = StandingOriginZ + ((Comfort.bSeated && UHeadMountedDisplayFunctionLibrary::IsHeadMountedDisplayEnabled()) ? GetDefault<UMedXRSettings>()->SeatedHeightOffsetCm : 0.f);
+	VROrigin->SetRelativeLocation(Origin);
+
+	// Wrist menu on the non-dominant wrist, mirrored, so the dominant hand presses it.
+	UMedXRInteractorComponent* WristHand = Comfort.bLeftHanded ? RightInteractor.Get() : LeftInteractor.Get();
+	if (WristMenu->GetAttachParent() != WristHand)
+	{
+		WristMenu->AttachToComponent(WristHand, FAttachmentTransformRules::KeepRelativeTransform);
+	}
+	const float Side = Comfort.bLeftHanded ? -1.f : 1.f;
+	WristMenu->SetRelativeLocation(FVector(-6, 4 * Side, 3));
+	WristMenu->SetRelativeRotation(FRotator(0, 90 * Side, 0));
+}
+
+FTransform AMedXRPawn::GetViewTransform() const
+{
+	return Camera->GetComponentTransform();
+}
+
+bool AMedXRPawn::AreGuidesOn() const
+{
+	return ToggleButton->bToggledOn;
+}
+
+void AMedXRPawn::SetGuidesOn(bool bOn)
+{
+	if (ToggleButton->bToggledOn != bOn)
+	{
+		ToggleButton->bToggledOn = bOn;
+		HandleTogglePressed(ToggleButton);
+	}
 }
 
 void AMedXRPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	// Interactors hold raw pointers to the sources; clear them before the sources go away.
+	if (UMedXRTrainingSubsystem* Training = UMedXRTrainingSubsystem::Get(this))
+	{
+		Training->OnComfortChanged.Remove(ComfortHandle);
+	}
 	LeftInteractor->SetInputSources(nullptr, nullptr);
 	RightInteractor->SetInputSources(nullptr, nullptr);
 	ControllerSource.Reset();
@@ -176,9 +258,9 @@ UMedXRInteractorComponent* AMedXRPawn::GetInteractor(EControllerHand Hand) const
 	return Hand == EControllerHand::Left ? LeftInteractor.Get() : RightInteractor.Get();
 }
 
-void AMedXRPawn::HandleHubPressed(UMedXRPokeButtonComponent* Button)
+void AMedXRPawn::HandleMenuPressed(UMedXRPokeButtonComponent* Button)
 {
-	OnReturnToHubRequested.Broadcast();
+	OnMenuRequested.Broadcast();
 }
 
 void AMedXRPawn::HandleTogglePressed(UMedXRPokeButtonComponent* Button)

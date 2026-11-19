@@ -1,0 +1,16 @@
+<!-- @dsCard group="Hub" height=520 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>ModuleCard — preview</title></head>
+<body>
+<div id="root" class="mx-row"></div>
+<script>
+  var M = window.MedXR, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null,
+    h(M.ModuleCard, { art: 'anatomy', title: 'Anatomy Assembly', description: 'Rebuild the skeleton bone by bone.', minutes: 15, steps: 5, done: 0 }),
+    h(M.ModuleCard, { art: 'ventilator', title: 'Ventilator', description: 'Set up a ventilator and respond to alarms.', minutes: 20, steps: 6, done: 0, state: 'hover' }),
+    h(M.ModuleCard, { art: 'anatomy', title: 'Anatomy Assembly', description: 'Rebuild the skeleton bone by bone.', minutes: 15, steps: 5, done: 2, state: 'selected' })
+  ));
+</script>
+</body>
+</html>
