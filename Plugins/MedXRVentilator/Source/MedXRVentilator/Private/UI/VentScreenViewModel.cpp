@@ -11,9 +11,10 @@ namespace VentScreenText
 		return FText::AsNumber(Value, &Opt);
 	}
 
+	/** A setpoint value. Bare number: UMedXRVitalReadout adds the "set" prefix. */
 	FText Set(float Value, int32 Decimals = 0)
 	{
-		return FText::Format(LOCTEXT("SetFmt", "set {0}"), Number(Value, Decimals));
+		return Number(Value, Decimals);
 	}
 
 	const FText& Dash()
@@ -324,7 +325,7 @@ void UVentScreenViewModel::RefreshVitals()
 	PEEP->SetState(StateFor(VPEEP, C->IsPEEPPending(), EVentAlarm::None, A));
 
 	// VT: exhaled VT measured, with the set VT in volume control.
-	const bool bVtPending = C->IsTidalVolumePending() || (bMode && !bPCNext);
+	const bool bVtPending = C->IsTidalVolumePending() || bMode; // a mode change changes what VT means: both primaries flag
 	TidalVolume->SetValue(bMeasuring ? Number(C->GetLastExhaledVt()) : Dash());
 	TidalVolume->SetSetpoint(bPCNext ? FText::GetEmpty() : Set(C->GetPendingTidalVolume()));
 	TidalVolume->SetState(StateFor(VTidal, bVtPending, VolumeCauses, A));
@@ -339,7 +340,7 @@ void UVentScreenViewModel::RefreshVitals()
 	MinuteVolume->SetState(StateFor(VMinute, false, VolumeCauses, A));
 
 	// Pinsp: setting in pressure control; not used in volume control.
-	const bool bPinspPending = C->IsInspPressurePending() || (bMode && bPCNext);
+	const bool bPinspPending = C->IsInspPressurePending() || bMode;
 	InspPressure->SetValue(C->IsPressureControl() ? Number(Applied.InspPressure_cmH2O) : Dash());
 	InspPressure->SetSetpoint(bPCNext && (bPinspPending || !C->IsPressureControl()) ? Set(C->GetPendingInspPressure()) : FText::GetEmpty());
 	InspPressure->SetState(StateFor(VInsp, bPinspPending, EVentAlarm::None, A));

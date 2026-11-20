@@ -155,6 +155,9 @@ bool FAnatomyMissCounterTest::RunTest(const FString&)
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
 	Context.SetCurrentWorld(World);
+	// AActor::ProcessEvent drops UFUNCTION calls (so every dynamic-delegate handler) until the world's actors are
+	// initialised. No World->BeginPlay(): the test drives Rebuild() itself, without the training subsystem or a pawn.
+	World->InitializeActorsForPlay(FURL());
 
 	UAnatomyAssemblyDefinition* Def = NewObject<UAnatomyAssemblyDefinition>();
 	FAnatomyPartDef A;

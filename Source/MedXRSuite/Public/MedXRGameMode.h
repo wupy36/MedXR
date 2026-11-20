@@ -59,6 +59,13 @@ private:
 
 	AMedXRPawn* GetMedXRPawn() const;
 
+	/**
+	 * Puts the pause panel between the player and every station panel: PauseMenuDistanceCm along the level view
+	 * direction, pulled in front of anything the view trace hits first (never closer than PauseMenuMinDistanceCm),
+	 * PauseMenuDropCm below the eyes, facing the player. Station panels sit 85 cm or more away, so 60 cm clears them.
+	 */
+	void PlacePauseMenu();
+
 	/** No HMD (desktop testing): visible mouse cursor and GameAndUI input; Escape and M toggle the pause menu. */
 	void ConfigureDesktopInput(APlayerController& PC);
 

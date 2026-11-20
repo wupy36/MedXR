@@ -19,7 +19,18 @@ class MEDXRUI_API UMedXRVitalReadout : public UMedXRView
 {
 	GENERATED_BODY()
 
+public:
+	/**
+	 * Keeps the setpoint line's space when there is no setpoint (hidden instead of collapsed), so readouts in a grid
+	 * stay the same height whether or not they show "set X".
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MedXR|VitalReadout")
+	void SetReserveSetpointSpace(bool bReserve);
+
 protected:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MedXR|VitalReadout")
+	bool bReserveSetpointSpace = false;
+
 	virtual void BuildDefaultTree(UWidgetTree& Tree) override;
 	virtual void NativeRefresh() override;
 

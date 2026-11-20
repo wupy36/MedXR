@@ -50,6 +50,15 @@ void UMedXRVitalReadout::BuildDefaultTree(UWidgetTree& Tree)
 	AddV(Column, SetpointText, RowGap);
 }
 
+void UMedXRVitalReadout::SetReserveSetpointSpace(bool bReserve)
+{
+	if (bReserveSetpointSpace != bReserve)
+	{
+		bReserveSetpointSpace = bReserve;
+		Refresh();
+	}
+}
+
 void UMedXRVitalReadout::NativeRefresh()
 {
 	const UMedXRVitalViewModel* VM = GetViewModelAs<UMedXRVitalViewModel>();
@@ -75,7 +84,8 @@ void UMedXRVitalReadout::NativeRefresh()
 	UnitText->SetText(VM->GetUnit());
 	SetpointText->SetText(VM->GetSetpoint().IsEmpty() ? FText::GetEmpty()
 		: FText::Format(LOCTEXT("VitalSetpoint", "set {0}"), VM->GetSetpoint()));
-	Show(SetpointText, !VM->GetSetpoint().IsEmpty(), ESlateVisibility::HitTestInvisible);
+	SetpointText->SetVisibility(!VM->GetSetpoint().IsEmpty() ? ESlateVisibility::HitTestInvisible
+		: bReserveSetpointSpace ? ESlateVisibility::Hidden : ESlateVisibility::Collapsed);
 
 	// Head colour (label + tag) by state; the value turns red only in alarm.
 	switch (State)

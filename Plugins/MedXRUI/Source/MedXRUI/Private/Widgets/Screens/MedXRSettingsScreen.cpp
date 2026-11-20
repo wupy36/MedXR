@@ -21,7 +21,8 @@ UMedXRSettingsScreen::UMedXRSettingsScreen(const FObjectInitializer& ObjectIniti
 	: Super(ObjectInitializer)
 {
 	ViewModelClass = UMedXRSettingsViewModel::StaticClass();
-	bIsBackHandler = true; // desktop Back/Escape behaves like Done
+	// Not a back handler: the project has no CommonUI default back action, so CommonUI logged
+	// "Cannot create action binding ... no action provided". Done closes the screen; Escape opens pause.
 }
 
 void UMedXRSettingsScreen::BuildDefaultTree(UWidgetTree& Tree)

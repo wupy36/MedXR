@@ -24,6 +24,15 @@ DEFINE_LOG_CATEGORY_STATIC(LogMedXRGame, Log, All);
 
 namespace
 {
+	/** Arm's reach for poking and close enough to beat every station panel (>= 85 cm). 52 cm wide at 60 cm is ~47 degrees. */
+	constexpr float PauseMenuDistanceCm = 60.f;
+	/** Closest the menu comes when something in the room is nearer than PauseMenuDistanceCm. */
+	constexpr float PauseMenuMinDistanceCm = 35.f;
+	/** Gap kept in front of whatever the view trace hit. */
+	constexpr float PauseMenuClearanceCm = 8.f;
+	/** Slightly below the eyes, so it reads like a held tablet. */
+	constexpr float PauseMenuDropCm = 10.f;
+
 	/** Same test as UHeadMountedDisplayFunctionLibrary::IsHeadMountedDisplayEnabled, which lives in the XRBase plugin. */
 	bool IsHMDEnabled()
 	{
@@ -146,7 +155,7 @@ void AMedXRGameMode::OpenPauseMenu()
 		}
 	}
 
-	PausePanel->PlaceInFrontOfPlayer();
+	PlacePauseMenu();
 
 	if (!UGameplayStatics::SetGamePaused(this, true))
 	{
@@ -209,6 +218,45 @@ void AMedXRGameMode::HandlePauseGuidesChanged()
 	{
 		Pawn->SetGuidesOn(ViewModel->GetbGuidesOn());
 	}
+}
+
+void AMedXRGameMode::PlacePauseMenu()
+{
+	FVector Eyes;
+	FRotator ViewRotation;
+	if (const AMedXRPawn* Pawn = GetMedXRPawn())
+	{
+		const FTransform View = Pawn->GetViewTransform();
+		Eyes = View.GetLocation();
+		ViewRotation = View.Rotator();
+	}
+	else if (const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+	{
+		PC->GetPlayerViewPoint(Eyes, ViewRotation);
+	}
+	else
+	{
+		return;
+	}
+
+	// Level direction, so looking at the floor or ceiling does not put the menu there.
+	const FVector Forward = FRotator(0.0, ViewRotation.Yaw, 0.0).Vector();
+	const FVector Down = FVector::DownVector * PauseMenuDropCm;
+
+	// Station panels and devices may still sit nearer than the default distance: come in front of the first hit.
+	float Distance = PauseMenuDistanceCm;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(MedXRPauseMenuPlacement), false);
+	Params.AddIgnoredActor(PausePanel);
+	Params.AddIgnoredActor(GetMedXRPawn());
+	FHitResult Hit;
+	const FVector Start = Eyes + Down;
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, Start + Forward * (PauseMenuDistanceCm + PauseMenuClearanceCm), ECC_Visibility, Params))
+	{
+		Distance = FMath::Max(PauseMenuMinDistanceCm, Hit.Distance - PauseMenuClearanceCm);
+	}
+
+	// The widget's front faces +X: turn +X back towards the player, yaw only so the text stays upright.
+	PausePanel->SetActorLocationAndRotation(Start + Forward * Distance, FRotator(0.0, ViewRotation.Yaw + 180.0, 0.0));
 }
 
 AMedXRPawn* AMedXRGameMode::GetMedXRPawn() const

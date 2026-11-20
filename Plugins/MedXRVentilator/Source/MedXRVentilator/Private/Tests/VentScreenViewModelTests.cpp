@@ -48,7 +48,7 @@ bool FVentVMPendingTest::RunTest(const FString&)
 	TestTrue(TEXT("pending"), R.VM->GetbHasPending());
 	TestTrue(TEXT("confirm enabled"), R.VM->CanConfirm());
 	TestEqual(TEXT("PEEP changed"), S(R.VM->GetPEEP()->GetState()), S(EMedXRVitalState::Changed));
-	TestEqual(TEXT("PEEP setpoint"), R.VM->GetPEEP()->GetSetpoint().ToString(), FString(TEXT("set 8")));
+	TestEqual(TEXT("PEEP setpoint"), R.VM->GetPEEP()->GetSetpoint().ToString(), FString(TEXT("8"))); // the readout adds "set"
 	TestEqual(TEXT("PEEP value still applied"), R.VM->GetPEEP()->GetValue().ToString(), FString(TEXT("5")));
 	TestEqual(TEXT("RR untouched"), S(R.VM->GetRespRate()->GetState()), S(EMedXRVitalState::Normal));
 

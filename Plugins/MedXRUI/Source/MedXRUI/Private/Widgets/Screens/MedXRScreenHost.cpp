@@ -22,7 +22,26 @@ void UMedXRScreenHost::NativeConstruct()
 	{
 		DisplayedChangedHandle = Stack->OnDisplayedWidgetChanged().AddUObject(this, &UMedXRScreenHost::HandleDisplayedWidgetChanged);
 	}
+
+	// The stack is live now: replay pushes requested earlier, then make sure the root exists underneath them.
+	TArray<TSubclassOf<UMedXRScreen>> Classes = MoveTemp(PendingClasses);
+	TArray<TObjectPtr<UMedXRViewModel>> ViewModels = MoveTemp(PendingViewModels);
+	PendingClasses.Reset();
+	PendingViewModels.Reset();
 	EnsureRootScreen();
+	for (int32 K = 0; K < Classes.Num(); ++K)
+	{
+		if (Classes[K] && Classes[K] != RootScreenClass)
+		{
+			PushScreen(Classes[K], ViewModels.IsValidIndex(K) ? ViewModels[K].Get() : nullptr);
+		}
+	}
+	ForwardViewModelToRoot();
+}
+
+bool UMedXRScreenHost::IsStackLive() const
+{
+	return Stack && Stack->GetCachedWidget().IsValid();
 }
 
 void UMedXRScreenHost::NativeDestruct()
@@ -38,8 +57,13 @@ void UMedXRScreenHost::NativeDestruct()
 void UMedXRScreenHost::NativeRefresh()
 {
 	// Runs on SetViewModel and on every field change of the host's viewmodel: cheap checks only.
+	// Before construction this does nothing; NativeConstruct pushes the root with the then-current viewmodel.
 	EnsureRootScreen();
+	ForwardViewModelToRoot();
+}
 
+void UMedXRScreenHost::ForwardViewModelToRoot()
+{
 	UMedXRViewModel* HostViewModel = GetViewModel();
 	UMedXRScreen* Root = GetRootScreen();
 	if (HostViewModel && Root && Root->GetViewModel() != HostViewModel)
@@ -50,7 +74,7 @@ void UMedXRScreenHost::NativeRefresh()
 
 void UMedXRScreenHost::EnsureRootScreen()
 {
-	if (!Stack || !RootScreenClass || IsDesignTime() || Stack->GetNumWidgets() > 0)
+	if (!RootScreenClass || IsDesignTime() || !IsStackLive() || Stack->GetNumWidgets() > 0)
 	{
 		return;
 	}
@@ -62,6 +86,13 @@ UMedXRScreen* UMedXRScreenHost::PushScreen(TSubclassOf<UMedXRScreen> ScreenClass
 	if (!Stack || !ScreenClass)
 	{
 		UE_LOG(LogMedXRUI, Warning, TEXT("%s: PushScreen ignored (%s)."), *GetName(), Stack ? TEXT("no screen class") : TEXT("no stack"));
+		return nullptr;
+	}
+	if (!IsStackLive())
+	{
+		// Added now, CommonUI would list the screen but never activate or show it.
+		PendingClasses.Add(ScreenClass);
+		PendingViewModels.Add(InViewModel);
 		return nullptr;
 	}
 

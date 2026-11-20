@@ -43,6 +43,10 @@ public:
 		}
 		const FVector2f Size = FVector2f(Geometry.GetLocalSize());
 		const float BarWidth = FMath::Max(0.f, (Size.X - Gap * (Total - 1)) / Total);
+		if (BarWidth < 0.5f) // zero-size geometry: nothing visible to draw
+		{
+			return LayerId;
+		}
 		const float Y = FMath::Max(0.f, (Size.Y - BarHeight) * 0.5f);
 		const FLinearColor Tint = InWidgetStyle.GetColorAndOpacityTint();
 		for (int32 K = 0; K < Total; ++K)

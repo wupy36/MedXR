@@ -5,7 +5,8 @@
 #include "MedXRVectorArt.generated.h"
 
 /** The design system's icon set (24 x 24 viewBox, 2 px stroke, round caps). */
-UENUM(BlueprintType)
+// ScriptName: Python strips the E/U prefixes, so EMedXRIcon and UMedXRIcon would both be "MedXRIcon".
+UENUM(BlueprintType, meta = (ScriptName = "MedXRIconId"))
 enum class EMedXRIcon : uint8
 {
 	None,

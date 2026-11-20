@@ -88,9 +88,18 @@ void UMedXRSegmentedControl::ApplySelection()
 {
 	for (int32 K = 0; K < Buttons.Num(); ++K)
 	{
-		if (Buttons[K] && Buttons[K]->GetSelected() != (K == SelectedIndex))
+		if (!Buttons[K] || Buttons[K]->GetSelected() == (K == SelectedIndex))
 		{
-			Buttons[K]->SetIsSelected(K == SelectedIndex, false);
+			continue;
+		}
+		if (K == SelectedIndex)
+		{
+			Buttons[K]->SetIsSelected(true, false);
+		}
+		else
+		{
+			// SetIsSelected(false) is a no-op on non-toggleable buttons; ClearSelection always deselects.
+			Buttons[K]->ClearSelection();
 		}
 	}
 }

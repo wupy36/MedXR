@@ -21,14 +21,17 @@ namespace VentActorLayout
 	// Housing: 40 cm wide (Y), 30 cm deep (X), 50 cm tall (Z), front face at +X, pivot on the floor of a cart top.
 	constexpr float W = 40.f, D = 30.f, H = 50.f;
 
-	// Screen panel centre: behind the back face and above the top, so the device stays in front of it.
+	// Screen panel: behind the back face, pivoted on its top edge (so it never moves when its content changes height).
+	// The top edge sits 108 cm above the housing; the ~101 cm tall screen then clears the housing top by ~7 cm.
 	constexpr float ScreenBehindCm = 10.f;
-	constexpr float ScreenRaiseCm = 55.f;
+	constexpr float ScreenTopCm = 108.f;
 	constexpr float ScreenTiltDeg = 8.f;
 
-	// Guide panel centre: beside the +Y side (the learner's left when facing the front), turned towards the front.
-	constexpr float GuideSideCm = 40.f;
-	constexpr float GuideRaiseCm = 25.f;
+	// Guide panel centre: in the front plane, beside the +Y side and level with the screen's middle, turned in towards
+	// the learner. Its inner edge (y ~51 cm) is outside the screen's half-width (52 cm) and nearer the learner, so from
+	// in front of the device the two never overlap; it stays about 1 m from a learner standing at the front.
+	constexpr float GuideSideCm = 55.f;
+	constexpr float GuideRaiseCm = 45.f;
 	constexpr float GuideYawDeg = 25.f;
 }
 
@@ -57,14 +60,15 @@ AVentilatorActor::AVentilatorActor()
 	ScreenPanel = CreateDefaultSubobject<UMedXRPanelComponent>(TEXT("ScreenPanel"));
 	ScreenPanel->SetupAttachment(Root);
 	ScreenPanel->SetWidgetClass(UVentScreen::StaticClass());
-	ScreenPanel->SetRelativeLocation(FVector(-D * 0.5f - ScreenBehindCm, 0, H + ScreenRaiseCm));
+	ScreenPanel->SetPivot(FVector2D(0.5f, 0.f)); // top-centre: alarms or setpoints that add height grow it downwards
+	ScreenPanel->SetRelativeLocation(FVector(-D * 0.5f - ScreenBehindCm, 0, H + ScreenTopCm));
 	ScreenPanel->SetRelativeRotation(FRotator(-ScreenTiltDeg, 0, 0));
 
 	// Guide: the 52 cm StepCard to the learner's left of the device, turned in towards them.
 	GuidePanel = CreateDefaultSubobject<UMedXRPanelComponent>(TEXT("GuidePanel"));
 	GuidePanel->SetupAttachment(Root);
 	GuidePanel->SetWidgetClass(UVentGuidePanel::StaticClass());
-	GuidePanel->SetRelativeLocation(FVector(0, W * 0.5f + GuideSideCm, H + GuideRaiseCm));
+	GuidePanel->SetRelativeLocation(FVector(D * 0.5f, W * 0.5f + GuideSideCm, H + GuideRaiseCm));
 	GuidePanel->SetRelativeRotation(FRotator(0, -GuideYawDeg, 0));
 
 	auto MakeDial = [&](const TCHAR* Name, const TCHAR* LabelName, float Y, TObjectPtr<UMedXRDialComponent>& OutDial, TObjectPtr<UTextRenderComponent>& OutLabel)

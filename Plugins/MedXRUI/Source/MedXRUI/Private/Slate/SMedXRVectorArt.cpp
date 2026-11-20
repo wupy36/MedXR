@@ -42,7 +42,14 @@ void SMedXRVectorArt::SetDesiredSize(const FVector2D& InSize)
 void SMedXRVectorArt::PaintConvexFill(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
 	const TArray<FVector2f>& Points, const FLinearColor& InColor)
 {
-	if (Points.Num() < 3 || !FSlateApplication::IsInitialized())
+	if (Points.Num() < 3 || !FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer())
+	{
+		return;
+	}
+	// A polygon collapsed to a point or a line (zero-size geometry) draws nothing and only risks empty batches.
+	const FBox2f Bounds(Points);
+	const FVector2f Extent = Bounds.GetSize();
+	if (Extent.X < UE_KINDA_SMALL_NUMBER || Extent.Y < UE_KINDA_SMALL_NUMBER)
 	{
 		return;
 	}
@@ -71,6 +78,18 @@ void SMedXRVectorArt::PaintConvexFill(FSlateWindowElementList& OutDrawElements, 
 	TArray<FVector2f> Rim = Points;
 	Rim.Add(Points[0]);
 	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geometry.ToPaintGeometry(), MoveTemp(Rim), ESlateDrawEffect::None, InColor, true, 1.f);
+}
+
+bool SMedXRVectorArt::IsDrawablePolyline(const TArray<FVector2f>& Points)
+{
+	for (int32 K = 1; K < Points.Num(); ++K)
+	{
+		if (FVector2f::DistSquared(Points[K - 1], Points[K]) > UE_KINDA_SMALL_NUMBER * UE_KINDA_SMALL_NUMBER)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void SMedXRVectorArt::DashPolyline(const TArray<FVector2f>& Points, float On, float Off, TArray<TArray<FVector2f>>& OutDashes)
@@ -129,6 +148,10 @@ int32 SMedXRVectorArt::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 	}
 	const FVector2f Local = FVector2f(AllottedGeometry.GetLocalSize());
 	const float Scale = FMath::Min(Local.X / Art.ViewSize.X, Local.Y / Art.ViewSize.Y);
+	if (!(Scale > UE_KINDA_SMALL_NUMBER)) // zero-size geometry (e.g. a screen's first frame) or NaN
+	{
+		return LayerId;
+	}
 	const FVector2f Offset = (Local - Art.ViewSize * Scale) * 0.5f;
 	auto Map = [&](const FVector2f& P) { return (P - Art.ViewMin) * Scale + Offset; };
 
@@ -154,11 +177,17 @@ int32 SMedXRVectorArt::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 		}
 		if (E.bClosed && Mapped.Num() > 1)
 		{
-			Mapped.Add(Mapped[0]);
+			// Copy first: Add() asserts on (and could reallocate under) a reference into the same array.
+			const FVector2f First = Mapped[0];
+			Mapped.Add(First);
 		}
 		DashPolyline(Mapped, E.DashOn * Scale, E.DashOff * Scale, Dashes);
 		for (TArray<FVector2f>& Dash : Dashes)
 		{
+			if (!IsDrawablePolyline(Dash))
+			{
+				continue;
+			}
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), MoveTemp(Dash),
 				ESlateDrawEffect::None, Tint, true, Thickness);
 		}

@@ -276,4 +276,26 @@ void UMedXRPauseViewModel::InitializeViewModel(UObject* InContext)
 	SetbInHub(bHub);
 }
 
+UMedXRSettingsViewModel* UMedXRPauseViewModel::OpenSettings()
+{
+	if (SettingsViewModel)
+	{
+		SettingsViewModel->DeinitializeViewModel();
+	}
+	SettingsViewModel = NewObject<UMedXRSettingsViewModel>(this);
+	SettingsViewModel->InitializeViewModel(WorldContext.Get());
+	OnSettingsOpened.Broadcast();
+	return SettingsViewModel;
+}
+
+void UMedXRPauseViewModel::DeinitializeViewModel()
+{
+	if (SettingsViewModel)
+	{
+		SettingsViewModel->DeinitializeViewModel();
+		SettingsViewModel = nullptr;
+	}
+	Super::DeinitializeViewModel();
+}
+
 #undef LOCTEXT_NAMESPACE

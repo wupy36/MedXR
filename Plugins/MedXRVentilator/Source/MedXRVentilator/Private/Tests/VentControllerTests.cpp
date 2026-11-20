@@ -183,12 +183,12 @@ bool FVentSilenceFlickerTest::RunTest(const FString&)
 
 	C->SilenceAlarms(120.f);
 
-	C->SetTidalVolume(400.f); // peak ~36 cmH2O: HighPressure clears
+	C->SetCompliance(40.f); // peak ~25 cmH2O: HighPressure clears. Vt stays 800 (VC), so LowTidalVolume never trips
 	Run(C, 10.f);
 	TestEqual(TEXT("alarm cleared"), (int32)C->GetActiveAlarms(), (int32)EVentAlarm::None);
 	TestTrue(TEXT("still silenced after clear"), C->IsSilenced());
 
-	C->SetTidalVolume(800.f); // the same condition re-raises
+	C->SetCompliance(15.f); // the same condition re-raises
 	Run(C, 10.f);
 	TestEqual(TEXT("high pressure back"), (int32)C->GetActiveAlarms(), (int32)EVentAlarm::HighPressure);
 	TestTrue(TEXT("re-raised silenced alarm keeps the silence"), C->IsSilenced());
@@ -196,12 +196,12 @@ bool FVentSilenceFlickerTest::RunTest(const FString&)
 
 	// The acknowledged mask is forgotten when the silence ends: let it expire with the alarm cleared, pre-silence with
 	// nothing active, and HighPressure coming back must now break the silence.
-	C->SetTidalVolume(400.f);
+	C->SetCompliance(40.f);
 	Run(C, 121.f);
 	TestFalse(TEXT("silence expired"), C->IsSilenced());
 	TestEqual(TEXT("cleared before pre-silence"), (int32)C->GetActiveAlarms(), (int32)EVentAlarm::None);
 	C->SilenceAlarms(120.f);
-	C->SetTidalVolume(800.f);
+	C->SetCompliance(15.f);
 	Run(C, 10.f);
 	TestEqual(TEXT("high pressure raised"), (int32)C->GetActiveAlarms(), (int32)EVentAlarm::HighPressure);
 	TestFalse(TEXT("alarm not acknowledged by this silence breaks it"), C->IsSilenced());

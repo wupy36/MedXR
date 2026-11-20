@@ -163,13 +163,27 @@ def make_fonts(reimport):
             path = f"{FONTS}/{font_name}"
             had = exists(path)
             font = unreal.load_asset(path) if had else tools.create_asset(font_name, FONTS, unreal.Font, unreal.FontFactory())
-            font.set_editor_property("font_cache_type", unreal.FontCacheType.RUNTIME)
-            font.set_editor_property("legacy_font_name", "Regular")
-            if not set_composite_font(font, entries):
-                note("todo", f"{font_name}: could not set typefaces; open it and add {[n for n, _ in entries]} by hand")
+            # Never touch a font that is already right: editing a live font's CompositeFont leaves Slate's composite
+            # font cache pointing at the freed typeface array, and the next text measured with it crashes the editor.
+            changed = False
+            if font.get_editor_property("font_cache_type") != unreal.FontCacheType.RUNTIME:
+                font.set_editor_property("font_cache_type", unreal.FontCacheType.RUNTIME)
+                changed = True
+            if str(font.get_editor_property("legacy_font_name")) != "Regular":
+                font.set_editor_property("legacy_font_name", "Regular")
+                changed = True
+            if not composite_font_matches(font, entries):
+                if not set_composite_font(font, entries):
+                    note("todo", f"{font_name}: could not set typefaces; open it and add {[n for n, _ in entries]} by hand")
+                    continue
+                changed = True
+            if not changed:
                 continue
             eal.save_loaded_asset(font)
             note("updated" if had else "created", f"{font_name} ({', '.join(n for n, _ in entries)})")
+            if had:
+                note("todo", f"{font_name} changed in a running editor: restart the editor before opening any map "
+                             "(Slate's font cache now points at freed memory)")
 
 
 # ---------------------------------------------------------------------------------------------------------------------

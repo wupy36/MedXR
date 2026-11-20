@@ -94,7 +94,12 @@ void UMedXRModuleCard::BuildDefaultTree(UWidgetTree& Tree)
 	// Content above the hit area; only the action buttons take hits.
 	UVerticalBox* Content = Make<UVerticalBox>(Tree, TEXT("Content"));
 	Content->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	Layers->AddChildToOverlay(Content);
+	// Fill: an overlay slot defaults to left/top, which shrank the art well to the art's width.
+	if (UOverlaySlot* ContentSlot = Layers->AddChildToOverlay(Content))
+	{
+		ContentSlot->SetHorizontalAlignment(HAlign_Fill);
+		ContentSlot->SetVerticalAlignment(VAlign_Fill);
+	}
 
 	// Art well: surface-000, 140 px, radius-lg top corners.
 	USizeBox* ArtSize = Make<USizeBox>(Tree, TEXT("ArtSize"));

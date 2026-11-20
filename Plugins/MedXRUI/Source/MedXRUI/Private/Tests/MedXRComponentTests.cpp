@@ -12,6 +12,9 @@
 #include "Widgets/Components/MedXRVitalReadout.h"
 #include "Widgets/Components/MedXRWaveform.h"
 #include "Widgets/MedXRButton.h"
+#include "Widgets/Screens/MedXRPauseScreen.h"
+#include "Widgets/Screens/MedXRScreenHost.h"
+#include "Widgets/CommonActivatableWidgetContainer.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -280,6 +283,40 @@ bool FMedXRWaveformDemoTest::RunTest(const FString&)
 		Wave->SetSource(MedXRComponentTests::MakeVM<UMedXRStepViewModel>());
 		TestNull(TEXT("an object that does not implement the interface is rejected"), Wave->ResolveSource());
 	}
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A world panel sets the host's viewmodel before the host is constructed. The root screen must not be added to the
+// activatable stack until the stack has its Slate widget (CommonUI never activates a screen added earlier: blank).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMedXRHostRootAfterConstructTest, "MedXR.UI.Screens.HostPushesRootAfterConstruct", MedXRComponentTests::Flags)
+bool FMedXRHostRootAfterConstructTest::RunTest(const FString&)
+{
+	using namespace MedXRComponentTests;
+	UMedXRPauseHost* Host = MakeWidget<UMedXRPauseHost>();
+	if (!TestNotNull(TEXT("pause host"), Host))
+	{
+		return true;
+	}
+	UMedXRPauseViewModel* VM = MakeVM<UMedXRPauseViewModel>();
+	Host->SetViewModel(VM);
+	TestEqual(TEXT("no screen before construction"), Host->GetNumScreens(), 0);
+
+	const TSharedRef<SWidget> Slate = Host->TakeWidget(); // builds Slate and runs NativeConstruct
+	AddInfo(FString::Printf(TEXT("stackLive=%d world=%d"),
+		Host->GetStack() && Host->GetStack()->GetCachedWidget().IsValid() ? 1 : 0, Host->GetWorld() ? 1 : 0));
+	if (TestEqual(TEXT("root pushed on construction"), Host->GetNumScreens(), 1))
+	{
+		UMedXRScreen* Root = Host->GetRootScreen();
+		TestTrue(TEXT("root is the pause screen"), Root && Root->IsA<UMedXRPauseScreen>());
+		TestTrue(TEXT("root got the host viewmodel"), Root && Root->GetViewModel() == VM);
+	}
+
+	UMedXRPauseViewModel* Second = MakeVM<UMedXRPauseViewModel>();
+	Host->SetViewModel(Second);
+	TestEqual(TEXT("re-binding does not push again"), Host->GetNumScreens(), 1);
+	UMedXRScreen* Root = Host->GetRootScreen();
+	TestTrue(TEXT("new viewmodel forwarded to root"), Root && Root->GetViewModel() == Second);
 	return true;
 }
 

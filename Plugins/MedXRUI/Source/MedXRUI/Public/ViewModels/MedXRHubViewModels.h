@@ -197,12 +197,28 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MedXR|Pause") void ReturnToHub() { OnReturnToHub.Broadcast(); }
 	UFUNCTION(BlueprintCallable, Category = "MedXR|Pause") void ToggleGuides() { SetbGuidesOn(!bGuidesOn); OnGuidesChanged.Broadcast(); }
 
+	/**
+	 * Settings from the pause menu: returns a fresh settings viewmodel on the same persisted comfort settings as the
+	 * hub's (it reads and writes the training subsystem, so changes apply live). The previous one is deinitialised.
+	 * The pause screen pushes the settings screen with it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MedXR|Pause")
+	UMedXRSettingsViewModel* OpenSettings();
+
+	UMedXRSettingsViewModel* GetSettingsViewModel() const { return SettingsViewModel; }
+
+	virtual void DeinitializeViewModel() override;
+
 	FSimpleMulticastDelegate OnResume;
 	FSimpleMulticastDelegate OnRestart;
 	FSimpleMulticastDelegate OnReturnToHub;
 	FSimpleMulticastDelegate OnGuidesChanged;
+	FSimpleMulticastDelegate OnSettingsOpened;
 
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<UMedXRSettingsViewModel> SettingsViewModel;
+
 	/** "Ventilator · Learn". */
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "MedXR|Pause", meta = (AllowPrivateAccess = "true"))
 	FText Context;

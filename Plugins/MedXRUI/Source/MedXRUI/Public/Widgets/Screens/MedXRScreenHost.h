@@ -96,11 +96,23 @@ protected:
 	virtual void NativeDestruct() override;
 
 private:
+	/**
+	 * True once the stack has its Slate widget. Screens added before that are listed by the stack but never
+	 * activated or displayed by CommonUI (blank panel), so pushes wait for construction.
+	 */
+	bool IsStackLive() const;
 	void EnsureRootScreen();
+	void ForwardViewModelToRoot();
 	void HandleDisplayedWidgetChanged(UCommonActivatableWidget* Widget);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCommonActivatableWidgetStack> Stack;
+
+	/** Pushes requested before construction, replayed in order by NativeConstruct. */
+	UPROPERTY(Transient)
+	TArray<TSubclassOf<UMedXRScreen>> PendingClasses;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMedXRViewModel>> PendingViewModels;
 
 	FDelegateHandle DisplayedChangedHandle;
 };

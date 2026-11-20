@@ -43,6 +43,12 @@ public:
 	static void PaintConvexFill(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
 		const TArray<FVector2f>& Points, const FLinearColor& Color);
 
+	/**
+	 * True when MakeLines would emit geometry: 2+ points with some non-zero length. Degenerate lines (e.g. any art at
+	 * zero size on a screen's first frame) make a zero-index render batch, which asserts in the RHI renderer.
+	 */
+	static bool IsDrawablePolyline(const TArray<FVector2f>& Points);
+
 	/** Splits a polyline into dashes (On/Off in the same units as the points). */
 	static void DashPolyline(const TArray<FVector2f>& Points, float On, float Off, TArray<TArray<FVector2f>>& OutDashes);
 

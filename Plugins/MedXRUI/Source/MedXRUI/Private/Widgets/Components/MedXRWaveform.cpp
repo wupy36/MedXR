@@ -38,6 +38,10 @@ public:
 			return LayerId;
 		}
 		const FVector2f Size = FVector2f(Geometry.GetLocalSize());
+		if (!(Size.X >= 1.f && Size.Y >= 1.f)) // zero-size lines make empty render batches (RHI assert)
+		{
+			return LayerId;
+		}
 		const FLinearColor Alpha(1.f, 1.f, 1.f, InWidgetStyle.GetColorAndOpacityTint().A);
 
 		// Grid at 1/4, 2/4, 3/4 of the height.
@@ -73,6 +77,10 @@ public:
 		const FLinearColor BaseColor = MedXRStyle::Color(EMedXRColor::InkMuted) * Alpha;
 		for (TArray<FVector2f>& Dash : Dashes)
 		{
+			if (!SMedXRVectorArt::IsDrawablePolyline(Dash))
+			{
+				continue;
+			}
 			FSlateDrawElement::MakeLines(Out, LayerId, Geometry.ToPaintGeometry(), MoveTemp(Dash), ESlateDrawEffect::None, BaseColor, true, 1.f);
 		}
 
@@ -86,6 +94,7 @@ public:
 				Trace.Add(FVector2f(FMath::Clamp(P.X, 0.f, 1.f) * Size.X, MapY(P.Y)));
 			}
 			const FLinearColor TraceColor = MedXRStyle::Color(Wave->GetChannel() == EMedXRWaveChannel::Flow ? EMedXRColor::SignalCyan : EMedXRColor::Bone) * Alpha;
+			if (SMedXRVectorArt::IsDrawablePolyline(Trace))
 			FSlateDrawElement::MakeLines(Out, LayerId + 1, Geometry.ToPaintGeometry(), MoveTemp(Trace), ESlateDrawEffect::None, TraceColor, true, 3.f);
 		}
 		return LayerId + 1;

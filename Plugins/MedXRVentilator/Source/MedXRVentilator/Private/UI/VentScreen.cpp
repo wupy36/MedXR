@@ -5,6 +5,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Components/SizeBoxSlot.h"
 #include "Components/Spacer.h"
 #include "Components/VerticalBox.h"
 #include "Style/MedXRBorderStyles.h"
@@ -32,6 +33,11 @@ namespace VentScreenLayout
 	constexpr float GraphWidth = ContentWidth - 2.f * WavePadding;           // 960
 	constexpr float GraphHeight = 112.f;
 	constexpr int32 VitalColumns = 3;
+	constexpr float VitalGap = Space4;
+	constexpr float VitalWidth = (ContentWidth - (VitalColumns - 1) * VitalGap) / VitalColumns; // 320: the grid spans the screen
+	// The banner at its tallest (title, two-line body, Silence button) measured 128 px in PIE. Reserved up front so the
+	// screen does not grow when the first alarm appears; ReserveHeights() raises it if a banner ever measures taller.
+	constexpr float BannerReservePx = 128.f;
 }
 
 void UVentScreen::BuildDefaultTree(UWidgetTree& Tree)
@@ -53,9 +59,16 @@ void UVentScreen::BuildDefaultTree(UWidgetTree& Tree)
 	StatusText = MakeMutedText(Tree, TEXT("Status"), EMedXRTypeStyle::Label);
 	AddColumn(*Head, StatusText, Space4, VAlign_Center);
 
-	// Alarm banner, pinned under the title (collapses when there is no alarm).
+	// Alarm banner, pinned under the title. It collapses when there is no alarm; its slot keeps the space.
 	Banner = Tree.ConstructWidget<UMedXRAlarmBanner>(UMedXRAlarmBanner::StaticClass(), TEXT("Banner"));
-	AddRow(*Column, Banner, Space4, HAlign_Left);
+	BannerSlot = Tree.ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BannerSlot"));
+	BannerSlot->SetMinDesiredHeight(BannerReservePx);
+	if (USizeBoxSlot* S = Cast<USizeBoxSlot>(BannerSlot->AddChild(Banner)))
+	{
+		S->SetHorizontalAlignment(HAlign_Left);
+		S->SetVerticalAlignment(VAlign_Top);
+	}
+	AddRow(*Column, BannerSlot, Space4);
 
 	// Waveforms: pressure above flow, same width, so breaths line up.
 	auto MakeWave = [&](const TCHAR* Name, EMedXRWaveChannel Channel, float Gap)
@@ -69,19 +82,25 @@ void UVentScreen::BuildDefaultTree(UWidgetTree& Tree)
 	PressureWave = MakeWave(TEXT("Pressure"), EMedXRWaveChannel::Pressure, Space4);
 	FlowWave = MakeWave(TEXT("Flow"), EMedXRWaveChannel::Flow, Space2);
 
-	// Vitals: 2 rows x 3, centred.
+	// Vitals: 2 rows x 3, full width, every tile the same height.
 	Vitals.Reset();
+	VitalSlots.Reset();
 	UHorizontalBox* Row = nullptr;
 	for (int32 K = 0; K < 2 * VitalColumns; ++K)
 	{
 		if (K % VitalColumns == 0)
 		{
 			Row = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), *FString::Printf(TEXT("VitalRow%d"), K / VitalColumns));
-			AddRow(*Column, Row, K == 0 ? Space6 : Space4, HAlign_Center);
+			AddRow(*Column, Row, K == 0 ? Space6 : VitalGap);
 		}
 		UMedXRVitalReadout* V = Tree.ConstructWidget<UMedXRVitalReadout>(UMedXRVitalReadout::StaticClass(), *FString::Printf(TEXT("Vital%d"), K));
-		AddColumn(*Row, V, K % VitalColumns == 0 ? 0.f : Space4, VAlign_Top);
+		V->SetReserveSetpointSpace(true); // every tile keeps the "set X" line's height, so VT is not taller
+		USizeBox* Tile = Tree.ConstructWidget<USizeBox>(USizeBox::StaticClass(), *FString::Printf(TEXT("VitalTile%d"), K));
+		Tile->SetWidthOverride(VitalWidth);
+		Tile->AddChild(V);
+		AddColumn(*Row, Tile, K % VitalColumns == 0 ? 0.f : VitalGap, VAlign_Top);
 		Vitals.Add(V);
+		VitalSlots.Add(Tile);
 	}
 
 	// Cancel and Confirm, right-aligned (primary on the right, as on the StepCard).
@@ -134,12 +153,35 @@ void UVentScreen::NativeRefresh()
 		}
 	}
 
+	ReserveHeights(); // also here: refreshes are frequent, and a C++-only widget may not be ticked
+
 	const bool bPending = VM && VM->CanConfirm();
 	for (UMedXRButton* B : { CancelButton.Get(), ConfirmButton.Get() })
 	{
 		if (B)
 		{
 			B->SetIsEnabled(bPending);
+		}
+	}
+}
+
+void UVentScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	ReserveHeights();
+}
+
+void UVentScreen::ReserveHeights()
+{
+	// Ratchet the banner slot up to the tallest banner seen (desired size is from the last prepass), never down,
+	// so a taller banner appearing does not make the layout jump back and forth. Vitals tiles need no ratchet:
+	// each readout reserves its setpoint line (SetReserveSetpointSpace).
+	if (BannerSlot && Banner && Banner->IsVisible())
+	{
+		const float H = Banner->GetDesiredSize().Y;
+		if (H > BannerSlot->GetMinDesiredHeight())
+		{
+			BannerSlot->SetMinDesiredHeight(H);
 		}
 	}
 }
