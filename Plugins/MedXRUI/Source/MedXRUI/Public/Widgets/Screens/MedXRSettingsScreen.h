@@ -28,6 +28,11 @@ public:
 	static constexpr float WidthPx = 1104.f;
 
 protected:
+	/** Panel width. The pause variant uses the pause panel's 520 px. */
+	float PanelWidthPx = WidthPx;
+	/** Stacked rows (label above control), a Heading title and the ringed 24 px panel, for narrow panels. */
+	bool bCompact = false;
+
 	virtual void BuildDefaultTree(UWidgetTree& Tree) override;
 	virtual void NativeRefresh() override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
@@ -48,4 +53,17 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMedXRSegmentedControl> HandControl;
 	UPROPERTY(Transient) TObjectPtr<UMedXRSegmentedControl> HapticsControl;
 	UPROPERTY(Transient) TObjectPtr<UMedXRButton> DoneButton;
+};
+
+/**
+ * The same comfort settings pushed over the pause screen (pause > Settings): 520 px like the pause panel, so the
+ * pause panel keeps its width, with each control under its label. Done returns to the pause screen.
+ */
+UCLASS(meta = (DisplayName = "MedXR Pause Settings Screen"))
+class MEDXRUI_API UMedXRPauseSettingsScreen : public UMedXRSettingsScreen
+{
+	GENERATED_BODY()
+
+public:
+	UMedXRPauseSettingsScreen(const FObjectInitializer& ObjectInitializer);
 };

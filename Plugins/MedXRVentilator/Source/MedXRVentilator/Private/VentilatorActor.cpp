@@ -27,11 +27,12 @@ namespace VentActorLayout
 	constexpr float ScreenTopCm = 108.f;
 	constexpr float ScreenTiltDeg = 8.f;
 
-	// Guide panel centre: in the front plane, beside the +Y side and level with the screen's middle, turned in towards
+	// Guide panel: pivoted on its top edge (the StepCard is 206-323 px tall depending on the step, so it grows downwards
+	// from a fixed top). Top-centre in the front plane, beside the +Y side, turned in towards
 	// the learner. Its inner edge (y ~51 cm) is outside the screen's half-width (52 cm) and nearer the learner, so from
 	// in front of the device the two never overlap; it stays about 1 m from a learner standing at the front.
 	constexpr float GuideSideCm = 55.f;
-	constexpr float GuideRaiseCm = 45.f;
+	constexpr float GuideTopCm = 56.f; // top edge 56 cm above the housing: the card spans ~21-32 cm below that
 	constexpr float GuideYawDeg = 25.f;
 }
 
@@ -68,7 +69,8 @@ AVentilatorActor::AVentilatorActor()
 	GuidePanel = CreateDefaultSubobject<UMedXRPanelComponent>(TEXT("GuidePanel"));
 	GuidePanel->SetupAttachment(Root);
 	GuidePanel->SetWidgetClass(UVentGuidePanel::StaticClass());
-	GuidePanel->SetRelativeLocation(FVector(D * 0.5f, W * 0.5f + GuideSideCm, H + GuideRaiseCm));
+	GuidePanel->SetPivot(FVector2D(0.5f, 0.f)); // top-centre: a longer step grows the card downwards
+	GuidePanel->SetRelativeLocation(FVector(D * 0.5f, W * 0.5f + GuideSideCm, H + GuideTopCm));
 	GuidePanel->SetRelativeRotation(FRotator(0, -GuideYawDeg, 0));
 
 	auto MakeDial = [&](const TCHAR* Name, const TCHAR* LabelName, float Y, TObjectPtr<UMedXRDialComponent>& OutDial, TObjectPtr<UTextRenderComponent>& OutLabel)

@@ -11,6 +11,7 @@
 #include "Widgets/Components/MedXRSegmentedControl.h"
 #include "Widgets/MedXRButton.h"
 #include "Widgets/MedXRText.h"
+#include "Widgets/Screens/MedXRPauseScreen.h"
 #include "Widgets/Screens/MedXRScreenParts.h"
 
 #define LOCTEXT_NAMESPACE "MedXRSettingsScreen"
@@ -29,16 +30,23 @@ void UMedXRSettingsScreen::BuildDefaultTree(UWidgetTree& Tree)
 {
 	using namespace MedXRTokens::Space;
 
-	UCommonBorder* Panel = MakeBorder(Tree, TEXT("Panel"), UMedXRBorderStyle_PanelPlain::StaticClass(), FMargin(Space8));
-	Tree.RootWidget = MakeFixedWidth(Tree, TEXT("Width"), WidthPx, Panel);
+	// Compact = over the pause screen: its panel look (ringed Panel, 24 px padding) and width.
+	UCommonBorder* Panel = bCompact
+		? MakeBorder(Tree, TEXT("Panel"), UMedXRBorderStyle_Panel::StaticClass(), FMargin(Space6))
+		: MakeBorder(Tree, TEXT("Panel"), UMedXRBorderStyle_PanelPlain::StaticClass(), FMargin(Space8));
+	Tree.RootWidget = MakeFixedWidth(Tree, TEXT("Width"), PanelWidthPx, Panel);
 
 	UVerticalBox* Column = Tree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Column"));
 	Panel->SetContent(Column);
 
 	// Header, in the hub's type: Display title and a muted subtitle 8 px under it.
-	AddRow(*Column, MakeText(Tree, TEXT("Title"), EMedXRTypeStyle::Display, LOCTEXT("Title", "Comfort")), 0.f);
-	AddRow(*Column, MakeMutedText(Tree, TEXT("Subtitle"), EMedXRTypeStyle::Body,
-		LOCTEXT("Subtitle", "Set up the headset the way that suits you.")), Space2);
+	AddRow(*Column, MakeText(Tree, TEXT("Title"), bCompact ? EMedXRTypeStyle::Heading : EMedXRTypeStyle::Display,
+		LOCTEXT("Title", "Comfort")), 0.f);
+	if (!bCompact) // compact (pause, 60 cm away) drops the subtitle and row hints to stay ~540 px tall
+	{
+		AddRow(*Column, MakeMutedText(Tree, TEXT("Subtitle"), EMedXRTypeStyle::Body,
+			LOCTEXT("Subtitle", "Set up the headset the way that suits you.")), Space2);
+	}
 
 	SeatedControl = AddSettingRow(Tree, *Column, TEXT("Seated"), LOCTEXT("Position", "Play position"),
 		LOCTEXT("PositionHint", "Seated raises the view to standing height."),
@@ -61,7 +69,7 @@ void UMedXRSettingsScreen::BuildDefaultTree(UWidgetTree& Tree)
 	// Actions, right-aligned like the StepCard's.
 	DoneButton = MakeButton(Tree, TEXT("Done"), EMedXRButtonVariant::Primary, LOCTEXT("Done", "Done"), EMedXRIcon::Check);
 	DoneButton->OnClicked().AddUObject(this, &UMedXRSettingsScreen::HandleDone);
-	AddRow(*Column, DoneButton, Space8, HAlign_Right);
+	AddRow(*Column, DoneButton, bCompact ? Space4 : Space8, HAlign_Right);
 }
 
 UMedXRSegmentedControl* UMedXRSettingsScreen::AddSettingRow(UWidgetTree& Tree, UVerticalBox& Column, FName Name,
@@ -69,13 +77,11 @@ UMedXRSegmentedControl* UMedXRSettingsScreen::AddSettingRow(UWidgetTree& Tree, U
 {
 	using namespace MedXRTokens::Space;
 
-	UHorizontalBox* Row = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), *(Name.ToString() + TEXT("Row")));
-	AddRow(Column, Row, bFirst ? Space8 : Space6);
-
-	UVerticalBox* Words = Tree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), *(Name.ToString() + TEXT("Words")));
-	AddColumn(*Row, Words, 0.f, VAlign_Center, /*bFill*/ true);
-	AddRow(*Words, MakeText(Tree, *(Name.ToString() + TEXT("Label")), EMedXRTypeStyle::Heading, Label), 0.f);
-	AddRow(*Words, MakeMutedText(Tree, *(Name.ToString() + TEXT("Hint")), EMedXRTypeStyle::Caption, Hint), 4.f);
+	// Every control fills a fixed-width box (options share it equally), so the rows line up:
+	// full layout 560 px beside the words; compact 280 px inline for two options, the full row for more.
+	constexpr float FullControlPx = 560.f;
+	constexpr float CompactInlineControlPx = 280.f;
+	const bool bInline = !bCompact || OptionLabels.Num() <= 2;
 
 	TArray<FMedXRSegmentOption> Options;
 	for (FText& OptionLabel : OptionLabels)
@@ -84,8 +90,38 @@ UMedXRSegmentedControl* UMedXRSettingsScreen::AddSettingRow(UWidgetTree& Tree, U
 		Option.Label = MoveTemp(OptionLabel);
 	}
 	UMedXRSegmentedControl* Control = Tree.ConstructWidget<UMedXRSegmentedControl>(UMedXRSegmentedControl::StaticClass(), Name);
+	Control->SetFillWidth(true);
 	Control->SetOptions(Options);
-	AddColumn(*Row, Control, Space6, VAlign_Center);
+
+	UVerticalBox* Words = Tree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), *(Name.ToString() + TEXT("Words")));
+	AddRow(*Words, MakeText(Tree, *(Name.ToString() + TEXT("Label")), bCompact ? EMedXRTypeStyle::Label : EMedXRTypeStyle::Heading, Label), 0.f);
+	if (!bCompact)
+	{
+		AddRow(*Words, MakeMutedText(Tree, *(Name.ToString() + TEXT("Hint")), EMedXRTypeStyle::Caption, Hint), 4.f);
+	}
+	if (bCompact)
+	{
+		// Label style is caps by default; settings labels read as sentence case like the hub's.
+		if (UMedXRText* LabelText = Cast<UMedXRText>(Words->GetChildAt(0)))
+		{
+			LabelText->SetCaps(false);
+		}
+	}
+
+	const float RowGap = bCompact ? (bFirst ? Space4 : Space2) : (bFirst ? Space8 : Space6);
+	if (bInline)
+	{
+		UHorizontalBox* Row = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), *(Name.ToString() + TEXT("Row")));
+		AddRow(Column, Row, RowGap);
+		AddColumn(*Row, Words, 0.f, VAlign_Center, /*bFill*/ true);
+		USizeBox* Box = MakeFixedWidth(Tree, *(Name.ToString() + TEXT("Width")), bCompact ? CompactInlineControlPx : FullControlPx, Control);
+		AddColumn(*Row, Box, bCompact ? Space4 : Space6, VAlign_Center);
+	}
+	else
+	{
+		AddRow(Column, Words, RowGap);
+		AddRow(Column, Control, Space2, HAlign_Fill);
+	}
 	return Control;
 }
 
@@ -152,6 +188,14 @@ void UMedXRSettingsScreen::HandleHapticsChanged(int32 Index)
 void UMedXRSettingsScreen::HandleDone()
 {
 	PopSelf();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+UMedXRPauseSettingsScreen::UMedXRPauseSettingsScreen(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	PanelWidthPx = UMedXRPauseScreen::WidthPx;
+	bCompact = true;
 }
 
 #undef LOCTEXT_NAMESPACE

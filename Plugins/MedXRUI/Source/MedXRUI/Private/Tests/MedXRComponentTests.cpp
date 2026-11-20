@@ -14,6 +14,7 @@
 #include "Widgets/MedXRButton.h"
 #include "Widgets/Screens/MedXRPauseScreen.h"
 #include "Widgets/Screens/MedXRScreenHost.h"
+#include "Widgets/Screens/MedXRSettingsScreen.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -302,9 +303,8 @@ bool FMedXRHostRootAfterConstructTest::RunTest(const FString&)
 	Host->SetViewModel(VM);
 	TestEqual(TEXT("no screen before construction"), Host->GetNumScreens(), 0);
 
+	// Keep the Slate widget alive for the whole test: the stack only counts as live while it has one.
 	const TSharedRef<SWidget> Slate = Host->TakeWidget(); // builds Slate and runs NativeConstruct
-	AddInfo(FString::Printf(TEXT("stackLive=%d world=%d"),
-		Host->GetStack() && Host->GetStack()->GetCachedWidget().IsValid() ? 1 : 0, Host->GetWorld() ? 1 : 0));
 	if (TestEqual(TEXT("root pushed on construction"), Host->GetNumScreens(), 1))
 	{
 		UMedXRScreen* Root = Host->GetRootScreen();
@@ -317,6 +317,26 @@ bool FMedXRHostRootAfterConstructTest::RunTest(const FString&)
 	TestEqual(TEXT("re-binding does not push again"), Host->GetNumScreens(), 1);
 	UMedXRScreen* Root = Host->GetRootScreen();
 	TestTrue(TEXT("new viewmodel forwarded to root"), Root && Root->GetViewModel() == Second);
+
+	// Pause > Settings: pushed over the root, Done (PopScreen) returns to it.
+	UMedXRScreen* Settings = Host->PushScreen(UMedXRPauseSettingsScreen::StaticClass(), Second->OpenSettings());
+	TestTrue(TEXT("settings pushed on the pause host"), Settings && Settings->IsA<UMedXRPauseSettingsScreen>());
+	TestEqual(TEXT("two screens"), Host->GetNumScreens(), 2);
+	TestTrue(TEXT("settings got the pause's settings viewmodel"), Settings && Settings->GetViewModel() == Second->GetSettingsViewModel());
+	TestTrue(TEXT("pop returns to pause"), Host->PopScreen());
+	// The stack releases a removed screen after its transition (a later frame); it is deactivated at once.
+	TestFalse(TEXT("popped settings is deactivated"), Settings && Settings->IsActivated());
+
+	// A push requested before construction waits and lands above the root.
+	UMedXRPauseHost* Early = MakeWidget<UMedXRPauseHost>();
+	Early->SetViewModel(MakeVM<UMedXRPauseViewModel>());
+	TestNull(TEXT("early push is deferred"), Early->PushScreen(UMedXRPauseSettingsScreen::StaticClass(), nullptr));
+	TestEqual(TEXT("nothing on the stack before construction"), Early->GetNumScreens(), 0);
+	const TSharedRef<SWidget> EarlySlate = Early->TakeWidget();
+	if (TestEqual(TEXT("root and the deferred screen after construction"), Early->GetNumScreens(), 2))
+	{
+		TestTrue(TEXT("root first"), Early->GetRootScreen() && Early->GetRootScreen()->IsA<UMedXRPauseScreen>());
+	}
 	return true;
 }
 

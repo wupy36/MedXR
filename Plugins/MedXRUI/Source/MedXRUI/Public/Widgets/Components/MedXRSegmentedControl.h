@@ -5,6 +5,7 @@
 #include "Widgets/MedXRView.h"
 #include "MedXRSegmentedControl.generated.h"
 
+class UCommonBorder;
 class UHorizontalBox;
 class UMedXRButton;
 
@@ -53,6 +54,13 @@ public:
 
 	const TArray<FMedXRSegmentOption>& GetOptions() const { return Options; }
 
+	/**
+	 * Fill: the track spans the width it is given and the options share it equally (settings rows). Off (default):
+	 * the track hugs its options, each at least 168 px (the hub's mode switch).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MedXR|Segment")
+	void SetFillWidth(bool bFill);
+
 	/** Learn / Practice / Assess with the design system's hints, in EMedXRTrainingMode order. */
 	static TArray<FMedXRSegmentOption> TrainingModeOptions();
 
@@ -72,10 +80,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MedXR|Segment")
 	int32 SelectedIndex = 0;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MedXR|Segment")
+	bool bFillWidth = false;
+
 private:
 	void RebuildOptions();
 	void ApplySelection();
 
+	UPROPERTY(Transient) TObjectPtr<UCommonBorder> TrackBorder;
 	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> Track;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMedXRButton>> Buttons;
 };

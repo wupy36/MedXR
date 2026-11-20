@@ -385,6 +385,15 @@ namespace
 			A.AddCircle(FVector2f(12.f, 12.f), 8.f, false, false, 3.f, 3.f);
 			A.AddCircle(FVector2f(12.f, 12.f), 2.f);
 			break;
+		case EMedXRIcon::Restart:
+			A.AddPath(TEXT("M4 12A8 8 0 1 0 6.3 6.3L4 8.5"));
+			A.AddPath(TEXT("M4 3.5V8.5H9"));
+			break;
+		case EMedXRIcon::Home:
+			A.AddPath(TEXT("M3 11L12 3.5L21 11"));
+			A.AddPath(TEXT("M5.5 9V20.5H18.5V9"));
+			A.AddPath(TEXT("M10 20.5V14.5H14V20.5"));
+			break;
 		case EMedXRIcon::None:
 			break;
 		}
@@ -427,7 +436,7 @@ const FMedXRVectorArt& MedXRVectorArt::Icon(EMedXRIcon InIcon)
 	static TArray<FMedXRVectorArt> Cache = []()
 	{
 		TArray<FMedXRVectorArt> Out;
-		for (int32 K = 0; K <= static_cast<int32>(EMedXRIcon::Target); ++K)
+		for (int32 K = 0; K <= static_cast<int32>(EMedXRIcon::Home); ++K)
 		{
 			Out.Add(MakeIcon(static_cast<EMedXRIcon>(K)));
 		}

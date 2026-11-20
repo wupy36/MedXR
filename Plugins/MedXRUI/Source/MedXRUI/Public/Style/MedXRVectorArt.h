@@ -23,6 +23,10 @@ enum class EMedXRIcon : uint8
 	Gear,
 	User,
 	Target,
+	/** Counter-clockwise arrow (pause > Restart). Not in the design bundle; drawn in its 24 px, 2 px stroke style. */
+	Restart,
+	/** House (pause > Return to hub). Not in the design bundle; same style. */
+	Home,
 };
 
 /** One drawable piece of vector art, in view-box units. */

@@ -183,4 +183,36 @@ bool FMedXRHubProgressTest::RunTest(const FString&)
 	return true;
 }
 
+// Pause > Settings: OpenSettings hands out a settings viewmodel on the persisted comfort settings (here, with no
+// subsystem, the defaults), replaces the previous one, and is dropped when the pause viewmodel is deinitialised.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMedXRPauseOpenSettingsTest, "MedXR.UI.Pause.OpenSettings", MedXRHubViewModelTests::Flags)
+bool FMedXRPauseOpenSettingsTest::RunTest(const FString&)
+{
+	UMedXRPauseViewModel* Pause = NewObject<UMedXRPauseViewModel>(GetTransientPackage());
+	int32 Opened = 0;
+	Pause->OnSettingsOpened.AddLambda([&Opened]() { ++Opened; });
+	TestNull(TEXT("no settings viewmodel before opening"), Pause->GetSettingsViewModel());
+
+	UMedXRSettingsViewModel* First = Pause->OpenSettings();
+	if (!TestNotNull(TEXT("OpenSettings returns a settings viewmodel"), First))
+	{
+		return true;
+	}
+	TestEqual(TEXT("OpenSettings broadcasts"), Opened, 1);
+	TestTrue(TEXT("kept as the current settings viewmodel"), Pause->GetSettingsViewModel() == First);
+	const FMedXRComfortSettings Defaults;
+	TestEqual(TEXT("seated from comfort settings"), First->GetbSeated(), Defaults.bSeated);
+	TestEqual(TEXT("snap turn from comfort settings"), First->GetbSnapTurn(), Defaults.bSnapTurn);
+	TestEqual(TEXT("haptics from comfort settings"), First->GetHaptics(), Defaults.Haptics);
+
+	UMedXRSettingsViewModel* Second = Pause->OpenSettings();
+	TestTrue(TEXT("re-opening makes a fresh viewmodel"), Second && Second != First);
+	TestTrue(TEXT("the fresh one is current"), Pause->GetSettingsViewModel() == Second);
+	TestEqual(TEXT("broadcasts each time"), Opened, 2);
+
+	Pause->DeinitializeViewModel();
+	TestNull(TEXT("deinitialise drops the settings viewmodel"), Pause->GetSettingsViewModel());
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

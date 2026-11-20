@@ -2,6 +2,7 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "CommonActivatableWidget.h"
+#include "Components/SizeBox.h"
 #include "MedXRUI.h"
 #include "ViewModels/MedXRViewModel.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
@@ -12,7 +13,9 @@ void UMedXRScreenHost::BuildDefaultTree(UWidgetTree& Tree)
 {
 	Stack = Tree.ConstructWidget<UCommonActivatableWidgetStack>(UCommonActivatableWidgetStack::StaticClass(), TEXT("Screens"));
 	Stack->SetTransitionDuration(TransitionDuration);
-	Tree.RootWidget = Stack;
+	HeightBox = Tree.ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Height"));
+	HeightBox->AddChild(Stack);
+	Tree.RootWidget = HeightBox;
 }
 
 void UMedXRScreenHost::NativeConstruct()
@@ -173,6 +176,16 @@ UMedXRScreenHost* UMedXRScreenHost::FindHost(const UObject* Widget)
 
 void UMedXRScreenHost::HandleDisplayedWidgetChanged(UCommonActivatableWidget* Widget)
 {
+	// Ratchet the host height to the tallest screen displayed so far (measured now, before it is first drawn).
+	if (Widget && HeightBox && Widget->GetCachedWidget().IsValid())
+	{
+		Widget->ForceLayoutPrepass();
+		const float Height = Widget->GetDesiredSize().Y;
+		if (Height > HeightBox->GetMinDesiredHeight())
+		{
+			HeightBox->SetMinDesiredHeight(Height);
+		}
+	}
 	OnActiveScreenChanged.Broadcast(Cast<UMedXRScreen>(Widget));
 }
 

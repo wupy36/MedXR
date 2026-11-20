@@ -4,8 +4,9 @@
 #include "CommonBorder.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
-#include "Components/SizeBoxSlot.h"
 #include "Components/Spacer.h"
 #include "Components/VerticalBox.h"
 #include "Style/MedXRBorderStyles.h"
@@ -59,13 +60,17 @@ void UVentScreen::BuildDefaultTree(UWidgetTree& Tree)
 	StatusText = MakeMutedText(Tree, TEXT("Status"), EMedXRTypeStyle::Label);
 	AddColumn(*Head, StatusText, Space4, VAlign_Center);
 
-	// Alarm banner, pinned under the title. It collapses when there is no alarm; its slot keeps the space.
+	// Alarm banner, pinned under the title, full content width. The banner collapses itself when there is no alarm, and
+	// an SBox whose child is Collapsed reports zero size (its min height is ignored), so the box holds an always-visible
+	// overlay and the banner sits inside that: the slot keeps its height whether or not an alarm is showing.
 	Banner = Tree.ConstructWidget<UMedXRAlarmBanner>(UMedXRAlarmBanner::StaticClass(), TEXT("Banner"));
 	BannerSlot = Tree.ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BannerSlot"));
 	BannerSlot->SetMinDesiredHeight(BannerReservePx);
-	if (USizeBoxSlot* S = Cast<USizeBoxSlot>(BannerSlot->AddChild(Banner)))
+	UOverlay* BannerHolder = Tree.ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("BannerHolder"));
+	BannerSlot->AddChild(BannerHolder);
+	if (UOverlaySlot* S = BannerHolder->AddChildToOverlay(Banner))
 	{
-		S->SetHorizontalAlignment(HAlign_Left);
+		S->SetHorizontalAlignment(HAlign_Fill);
 		S->SetVerticalAlignment(VAlign_Top);
 	}
 	AddRow(*Column, BannerSlot, Space4);

@@ -10,6 +10,7 @@
 #include "Widgets/MedXRButton.h"
 #include "Widgets/MedXRText.h"
 #include "Widgets/Screens/MedXRScreenParts.h"
+#include "Widgets/Screens/MedXRSettingsScreen.h"
 
 #define LOCTEXT_NAMESPACE "MedXRPauseScreen"
 
@@ -19,6 +20,7 @@ UMedXRPauseScreen::UMedXRPauseScreen(const FObjectInitializer& ObjectInitializer
 	: Super(ObjectInitializer)
 {
 	ViewModelClass = UMedXRPauseViewModel::StaticClass();
+	SettingsScreenClass = UMedXRPauseSettingsScreen::StaticClass();
 }
 
 void UMedXRPauseScreen::BuildDefaultTree(UWidgetTree& Tree)
@@ -41,17 +43,21 @@ void UMedXRPauseScreen::BuildDefaultTree(UWidgetTree& Tree)
 	ResumeButton = MakeButton(Tree, TEXT("Resume"), EMedXRButtonVariant::Primary, LOCTEXT("Resume", "Resume"), EMedXRIcon::Play);
 	AddRow(*Column, ResumeButton, Space6);
 
-	RestartButton = MakeButton(Tree, TEXT("Restart"), EMedXRButtonVariant::Secondary, LOCTEXT("Restart", "Restart"));
+	RestartButton = MakeButton(Tree, TEXT("Restart"), EMedXRButtonVariant::Secondary, LOCTEXT("Restart", "Restart"), EMedXRIcon::Restart);
 	AddRow(*Column, RestartButton, Space4);
+
+	SettingsButton = MakeButton(Tree, TEXT("Settings"), EMedXRButtonVariant::Secondary, LOCTEXT("Settings", "Settings"), EMedXRIcon::Gear);
+	AddRow(*Column, SettingsButton, Space4);
 
 	GuidesButton = MakeButton(Tree, TEXT("Guides"), EMedXRButtonVariant::Secondary, LOCTEXT("HideGuides", "Hide guides"), EMedXRIcon::Info);
 	AddRow(*Column, GuidesButton, Space4);
 
-	HubButton = MakeButton(Tree, TEXT("ReturnToHub"), EMedXRButtonVariant::Secondary, LOCTEXT("ReturnToHub", "Return to hub"));
+	HubButton = MakeButton(Tree, TEXT("ReturnToHub"), EMedXRButtonVariant::Secondary, LOCTEXT("ReturnToHub", "Return to hub"), EMedXRIcon::Home);
 	AddRow(*Column, HubButton, Space4);
 
 	ResumeButton->OnClicked().AddUObject(this, &UMedXRPauseScreen::HandleResume);
 	RestartButton->OnClicked().AddUObject(this, &UMedXRPauseScreen::HandleRestart);
+	SettingsButton->OnClicked().AddUObject(this, &UMedXRPauseScreen::HandleSettings);
 	GuidesButton->OnClicked().AddUObject(this, &UMedXRPauseScreen::HandleToggleGuides);
 	HubButton->OnClicked().AddUObject(this, &UMedXRPauseScreen::HandleReturnToHub);
 }
@@ -82,8 +88,13 @@ void UMedXRPauseScreen::NativeRefresh()
 	{
 		HubButton->SetVisibility(ModuleOnly);
 	}
+	// Settings needs a host to push onto (as the hub's gear).
+	if (SettingsButton)
+	{
+		SettingsButton->SetVisibility(GetHost() && SettingsScreenClass ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
 	// Commands need a viewmodel to go anywhere.
-	for (UMedXRButton* Button : { ResumeButton.Get(), RestartButton.Get(), GuidesButton.Get(), HubButton.Get() })
+	for (UMedXRButton* Button : { ResumeButton.Get(), RestartButton.Get(), SettingsButton.Get(), GuidesButton.Get(), HubButton.Get() })
 	{
 		if (Button)
 		{
@@ -110,6 +121,15 @@ void UMedXRPauseScreen::HandleRestart()
 	if (UMedXRPauseViewModel* VM = GetViewModelAs<UMedXRPauseViewModel>())
 	{
 		VM->Restart();
+	}
+}
+
+void UMedXRPauseScreen::HandleSettings()
+{
+	UMedXRPauseViewModel* VM = GetViewModelAs<UMedXRPauseViewModel>();
+	if (VM && SettingsScreenClass && GetHost())
+	{
+		PushOnHost(SettingsScreenClass, VM->OpenSettings());
 	}
 }
 

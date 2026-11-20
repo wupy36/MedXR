@@ -31,8 +31,9 @@ void UMedXRSegmentedControl::BuildDefaultTree(UWidgetTree& Tree)
 	UCommonBorder* Border = Make<UCommonBorder>(Tree, TEXT("Track"));
 	Border->SetStyle(UMedXRBorderStyle_Raised::StaticClass());
 	Border->SetPadding(FMargin(TrackPadding));
-	Border->SetHorizontalAlignment(HAlign_Left);
+	Border->SetHorizontalAlignment(bFillWidth ? HAlign_Fill : HAlign_Left);
 	Tree.RootWidget = Border;
+	TrackBorder = Border;
 
 	Track = Make<UHorizontalBox>(Tree, TEXT("Options"));
 	Border->AddChild(Track);
@@ -62,10 +63,28 @@ void UMedXRSegmentedControl::RebuildOptions()
 		B->SetLabel(Options[K].Label);
 		B->SetHint(Options[K].Hint);
 		B->OnClicked().AddWeakLambda(this, [this, K]() { SelectOptionFromUser(K); });
-		AddH(Track, B, K == 0 ? 0.f : OptionGap, VAlign_Fill);
+		UHorizontalBoxSlot* S = AddH(Track, B, K == 0 ? 0.f : OptionGap, VAlign_Fill);
+		if (S && bFillWidth)
+		{
+			S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); // equal shares of the row
+		}
 		Buttons.Add(B);
 	}
 	ApplySelection();
+}
+
+void UMedXRSegmentedControl::SetFillWidth(bool bFill)
+{
+	if (bFillWidth == bFill)
+	{
+		return;
+	}
+	bFillWidth = bFill;
+	if (TrackBorder)
+	{
+		TrackBorder->SetHorizontalAlignment(bFillWidth ? HAlign_Fill : HAlign_Left);
+	}
+	RebuildOptions();
 }
 
 void UMedXRSegmentedControl::SetSelectedIndex(int32 InIndex, bool bBroadcast)

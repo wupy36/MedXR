@@ -9,12 +9,15 @@ class UCommonActivatableWidget;
 class UCommonActivatableWidgetStack;
 class UMedXRScreenHost;
 class UMedXRViewModel;
+class USizeBox;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMedXRActiveScreenChanged, UMedXRScreen* /*NewActiveScreen*/);
 
 /**
  * The widget an AMedXRWorldPanel shows when it hosts screens: one UCommonActivatableWidgetStack.
- * The top screen is the one displayed and active; the stack sizes to it.
+ * The top screen is the one displayed and active. The host is as tall as the tallest screen it has displayed
+ * (a ratchet), so a world panel drawn at desired size does not resize and re-centre when a shorter screen is
+ * pushed; shorter screens stretch to that height (their panel fills it).
  *
  * Root screen:
  *  - If RootScreenClass is set, the host pushes it the first time it is constructed or receives a viewmodel.
@@ -107,6 +110,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCommonActivatableWidgetStack> Stack;
+
+	/** Wraps the stack; its min height is the tallest displayed screen so far. */
+	UPROPERTY(Transient)
+	TObjectPtr<USizeBox> HeightBox;
 
 	/** Pushes requested before construction, replayed in order by NativeConstruct. */
 	UPROPERTY(Transient)
