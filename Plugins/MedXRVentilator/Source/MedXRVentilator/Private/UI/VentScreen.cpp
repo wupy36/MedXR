@@ -39,7 +39,7 @@ namespace VentScreenLayout
 	// The full-width banner (title, one-line body, Silence button) measured ~85 px in PIE. Reserved up front so the
 	// screen does not grow when the first alarm appears; ReserveHeights() raises it if a banner ever measures taller.
 	// Not measured at build time: the body wraps to the arranged width, which a prepass before layout does not know.
-	constexpr float BannerReservePx = 88.f;
+	constexpr float BannerReservePx = 96.f; // banner measures ~96 px with one alarm line
 }
 
 void UVentScreen::BuildDefaultTree(UWidgetTree& Tree)
