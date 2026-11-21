@@ -21,3 +21,6 @@ __pycache__/
 *.slnx
 # IDE-installed plugins (Rider)
 Plugins/Developer/
+
+# Meta XR platform upload tool (downloaded on demand by the Meta XR Platform Tool window)
+Content/Oculus/Tools/
