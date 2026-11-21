@@ -12,6 +12,11 @@ FMedXRHandTrackingInputSource::FMedXRHandTrackingInputSource(UObject* InWorldCon
 bool FMedXRHandTrackingInputSource::Poll(EControllerHand Hand, FMedXRHandState& Out) const
 {
 	Out.bTracked = false;
+	// No XR session (desktop PIE with an OpenXR runtime installed): querying the runtime logs every frame.
+	if (!UHeadMountedDisplayFunctionLibrary::IsHeadMountedDisplayEnabled())
+	{
+		return false;
+	}
 	UObject* Ctx = WorldContext.Get();
 	if (!Ctx)
 	{

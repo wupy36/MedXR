@@ -57,7 +57,7 @@ bool FMedXRControllerInputSource::Poll(EControllerHand Hand, FMedXRHandState& Ou
 {
 	APlayerController* PC = PlayerController.Get();
 	Out.bTracked = false;
-	if (!PC)
+	if (!PC || !UHeadMountedDisplayFunctionLibrary::IsHeadMountedDisplayEnabled())
 	{
 		return false;
 	}
