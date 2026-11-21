@@ -36,9 +36,10 @@ namespace VentScreenLayout
 	constexpr int32 VitalColumns = 3;
 	constexpr float VitalGap = Space4;
 	constexpr float VitalWidth = (ContentWidth - (VitalColumns - 1) * VitalGap) / VitalColumns; // 320: the grid spans the screen
-	// The banner at its tallest (title, two-line body, Silence button) measured 128 px in PIE. Reserved up front so the
+	// The full-width banner (title, one-line body, Silence button) measured ~85 px in PIE. Reserved up front so the
 	// screen does not grow when the first alarm appears; ReserveHeights() raises it if a banner ever measures taller.
-	constexpr float BannerReservePx = 128.f;
+	// Not measured at build time: the body wraps to the arranged width, which a prepass before layout does not know.
+	constexpr float BannerReservePx = 88.f;
 }
 
 void UVentScreen::BuildDefaultTree(UWidgetTree& Tree)

@@ -1,6 +1,7 @@
 #include "Widgets/Components/MedXRSegmentedControl.h"
 
 #include "CommonBorder.h"
+#include "Components/BorderSlot.h"
 #include "MedXRComponentBuild.h"
 #include "Style/MedXRBorderStyles.h"
 #include "ViewModels/MedXRHubViewModels.h"
@@ -31,12 +32,12 @@ void UMedXRSegmentedControl::BuildDefaultTree(UWidgetTree& Tree)
 	UCommonBorder* Border = Make<UCommonBorder>(Tree, TEXT("Track"));
 	Border->SetStyle(UMedXRBorderStyle_Raised::StaticClass());
 	Border->SetPadding(FMargin(TrackPadding));
-	Border->SetHorizontalAlignment(bFillWidth ? HAlign_Fill : HAlign_Left);
 	Tree.RootWidget = Border;
 	TrackBorder = Border;
 
 	Track = Make<UHorizontalBox>(Tree, TEXT("Options"));
 	Border->AddChild(Track);
+	ApplyTrackAlignment();
 	RebuildOptions(); // designer-set Options
 }
 
@@ -80,11 +81,25 @@ void UMedXRSegmentedControl::SetFillWidth(bool bFill)
 		return;
 	}
 	bFillWidth = bFill;
-	if (TrackBorder)
-	{
-		TrackBorder->SetHorizontalAlignment(bFillWidth ? HAlign_Fill : HAlign_Left);
-	}
+	ApplyTrackAlignment();
 	RebuildOptions();
+}
+
+void UMedXRSegmentedControl::ApplyTrackAlignment()
+{
+	if (!TrackBorder)
+	{
+		return;
+	}
+	// The border copies its alignment into the content slot when the child is added; changing the border's own
+	// alignment later did not reach that slot, so a control switched to fill after construction kept hugging its
+	// options (two 168 px segments in a 560 px track). Set both.
+	const EHorizontalAlignment HAlign = bFillWidth ? HAlign_Fill : HAlign_Left;
+	TrackBorder->SetHorizontalAlignment(HAlign);
+	if (UBorderSlot* ContentSlot = Cast<UBorderSlot>(TrackBorder->GetContentSlot()))
+	{
+		ContentSlot->SetHorizontalAlignment(HAlign);
+	}
 }
 
 void UMedXRSegmentedControl::SetSelectedIndex(int32 InIndex, bool bBroadcast)

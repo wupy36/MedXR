@@ -77,6 +77,9 @@ public:
 
 	UCommonActivatableWidgetStack* GetStack() const { return Stack; }
 
+	/** The height the host holds (the tallest screen displayed so far); 0 before any screen is measured. */
+	float GetHeldHeight() const;
+
 	/** The host a widget was pushed into (its typed outer), or null when it is not hosted. */
 	UFUNCTION(BlueprintPure, Category = "MedXR|ScreenHost", meta = (DefaultToSelf = "Widget"))
 	static UMedXRScreenHost* FindHost(const UObject* Widget);
@@ -107,6 +110,7 @@ private:
 	void EnsureRootScreen();
 	void ForwardViewModelToRoot();
 	void HandleDisplayedWidgetChanged(UCommonActivatableWidget* Widget);
+	void RatchetHeightTo(const UWidget* Widget);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCommonActivatableWidgetStack> Stack;
@@ -122,6 +126,9 @@ private:
 	TArray<TObjectPtr<UMedXRViewModel>> PendingViewModels;
 
 	FDelegateHandle DisplayedChangedHandle;
+
+	/** The screen displayed before the current change; measured when it is replaced. */
+	TWeakObjectPtr<UCommonActivatableWidget> LastDisplayed;
 };
 
 /** Host whose root is the hub (MainMenu). WidgetClass for the hub AMedXRWorldPanel, with ViewModelClass = UMedXRHubViewModel. */

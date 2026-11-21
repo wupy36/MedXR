@@ -153,3 +153,30 @@ namespace AnatomySnap
 		}
 	};
 }
+
+/** Tray layout. Pure math, unit-tested. All values are assembly-local cm. */
+namespace AnatomyLayout
+{
+	/** The tray is the engine cube (100 cm) scaled to 2 cm thick, centred TrayDropCm below TrayOffset. */
+	constexpr double TrayThicknessCm = 2.0;
+	constexpr double TrayDropCm = 1.5;
+
+	inline FVector TrayCentre(const FVector& TrayOffset) { return TrayOffset - FVector(0.0, 0.0, TrayDropCm); }
+
+	inline double TrayTopZ(const FVector& TrayOffset) { return TrayCentre(TrayOffset).Z + 0.5 * TrayThicknessCm; }
+
+	/**
+	 * Pivot height at which a mesh with local bounds MeshBox, rotated and scaled by PartLocal (translation ignored),
+	 * rests with its lowest point on a surface at SurfaceZ. Uses the transformed box, so a rotated part may sit a
+	 * little high but never sinks in.
+	 */
+	inline double RestingPivotZ(const FBox& MeshBox, const FTransform& PartLocal, double SurfaceZ)
+	{
+		if (!MeshBox.IsValid)
+		{
+			return SurfaceZ;
+		}
+		const FBox Placed = MeshBox.TransformBy(FTransform(PartLocal.GetRotation(), FVector::ZeroVector, PartLocal.GetScale3D()));
+		return SurfaceZ - Placed.Min.Z;
+	}
+}

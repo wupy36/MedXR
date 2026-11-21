@@ -174,19 +174,42 @@ UMedXRScreenHost* UMedXRScreenHost::FindHost(const UObject* Widget)
 	return Widget ? Widget->GetTypedOuter<UMedXRScreenHost>() : nullptr;
 }
 
-void UMedXRScreenHost::HandleDisplayedWidgetChanged(UCommonActivatableWidget* Widget)
+void UMedXRScreenHost::RatchetHeightTo(const UWidget* Widget)
 {
-	// Ratchet the host height to the tallest screen displayed so far (measured now, before it is first drawn).
 	if (Widget && HeightBox && Widget->GetCachedWidget().IsValid())
 	{
-		Widget->ForceLayoutPrepass();
 		const float Height = Widget->GetDesiredSize().Y;
 		if (Height > HeightBox->GetMinDesiredHeight())
 		{
 			HeightBox->SetMinDesiredHeight(Height);
 		}
 	}
+}
+
+void UMedXRScreenHost::HandleDisplayedWidgetChanged(UCommonActivatableWidget* Widget)
+{
+	// Ratchet the host height to the tallest screen displayed so far.
+	// 1) The outgoing screen has been laid out at its real size (e.g. the hub once its cards exist), so its cached
+	//    desired size is the height the panel has been showing. Measuring only the incoming screen missed this:
+	//    the root is often displayed before its Slate widget exists, or before its content is filled.
+	if (UCommonActivatableWidget* Previous = LastDisplayed.Get(); Previous && Previous != Widget)
+	{
+		RatchetHeightTo(Previous);
+	}
+	// 2) The incoming screen, measured now, before it is first drawn (build its Slate widget if the stack has not yet).
+	if (Widget && HeightBox)
+	{
+		Widget->TakeWidget(); // cached: the stack's own TakeWidget returns the same widget
+		Widget->ForceLayoutPrepass();
+		RatchetHeightTo(Widget);
+	}
+	LastDisplayed = Widget;
 	OnActiveScreenChanged.Broadcast(Cast<UMedXRScreen>(Widget));
+}
+
+float UMedXRScreenHost::GetHeldHeight() const
+{
+	return HeightBox ? HeightBox->GetMinDesiredHeight() : 0.f;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

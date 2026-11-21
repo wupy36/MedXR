@@ -122,6 +122,8 @@ void AMedXRPawn::BeginPlay()
 	else
 	{
 		Camera->SetRelativeLocation(FVector(0, 0, DesktopEyeHeightCm));
+		DesktopLook = FRotator(FMath::Clamp(DesktopDefaultPitchDeg, -DesktopMaxPitchDeg, DesktopMaxPitchDeg), 0.0, 0.0);
+		Camera->SetRelativeRotation(DesktopLook);
 	}
 
 	if (!ControllerSource)
@@ -165,6 +167,17 @@ void AMedXRPawn::ApplyComfort(const FMedXRComfortSettings& Comfort)
 	const float Side = Comfort.bLeftHanded ? -1.f : 1.f;
 	WristMenu->SetRelativeLocation(FVector(-6, 4 * Side, 3));
 	WristMenu->SetRelativeRotation(FRotator(0, 90 * Side, 0));
+}
+
+void AMedXRPawn::AddDesktopLook(float YawDeg, float PitchDeg)
+{
+	if (UHeadMountedDisplayFunctionLibrary::IsHeadMountedDisplayEnabled())
+	{
+		return;
+	}
+	DesktopLook.Yaw = FRotator::NormalizeAxis(DesktopLook.Yaw + YawDeg);
+	DesktopLook.Pitch = FMath::Clamp(DesktopLook.Pitch + PitchDeg, -DesktopMaxPitchDeg, DesktopMaxPitchDeg);
+	Camera->SetRelativeRotation(DesktopLook);
 }
 
 FTransform AMedXRPawn::GetViewTransform() const

@@ -14,7 +14,8 @@ class UWidgetInteractionComponent;
  * Owns: default pawn selection, the session lifecycle per level, the level fade-in, desktop input mode and the pause menu.
  * Pause menu: the wrist Menu button (and Escape or M on desktop) toggles it. Opening spawns, or shows again, a world panel
  * hosting UMedXRPauseHost in front of the player with a fresh UMedXRPauseViewModel, then pauses; closing unpauses and hides it.
- * Desktop (no HMD): a mouse-driven widget pointer on the pawn, so the cursor can click world panels.
+ * Desktop (no HMD): a mouse-driven widget pointer on the pawn, so the cursor can click world panels, and
+ * right-mouse-drag look (AMedXRPawn::AddDesktopLook).
  * Must not: contain station logic (that lives in the station plugins).
  * Threading: game thread only.
  */
@@ -50,6 +51,10 @@ private:
 	/** Desktop pointer: left mouse button presses and releases on whatever world widget is under the cursor. */
 	void HandleDesktopClickPressed();
 	void HandleDesktopClickReleased();
+
+	/** Desktop look: mouse deltas turn the pawn's camera while the right mouse button is held. */
+	void HandleDesktopLookX(float Value);
+	void HandleDesktopLookY(float Value);
 
 	// Pause viewmodel commands.
 	void HandlePauseResume();

@@ -68,10 +68,31 @@ public:
 	UPROPERTY(EditAnywhere, Category = "MedXR", meta = (Units = "cm"))
 	float DesktopEyeHeightCm = 165.f;
 
+	/** Desktop camera pitch at BeginPlay, so trays and front panels at waist height are in frame. */
+	UPROPERTY(EditAnywhere, Category = "MedXR", meta = (Units = "deg", ClampMin = "-70", ClampMax = "70"))
+	float DesktopDefaultPitchDeg = -15.f;
+
+	/** Desktop look pitch limit, up and down. */
+	UPROPERTY(EditAnywhere, Category = "MedXR", meta = (Units = "deg", ClampMin = "0", ClampMax = "89"))
+	float DesktopMaxPitchDeg = 70.f;
+
+	/**
+	 * Desktop (no HMD) only: turns the camera by these degrees (pitch clamped to +-DesktopMaxPitchDeg).
+	 * Does nothing while an HMD is enabled: the headset owns the camera then.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MedXR")
+	void AddDesktopLook(float YawDeg, float PitchDeg);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void PossessedBy(AController* NewController) override;
+
+private:
+	/** Desktop camera rotation relative to the VR origin (yaw and pitch only). */
+	FRotator DesktopLook = FRotator::ZeroRotator;
+
+protected:
 
 private:
 	void CreateInputSources();

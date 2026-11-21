@@ -85,6 +85,10 @@
 			]
 		},
 		{
+			"Name": "OculusPlatform",
+			"Enabled": false
+		},
+		{
 			"Name": "CommonUI",
 			"Enabled": true
 		},

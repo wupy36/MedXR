@@ -4,6 +4,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AnatomyAssemblyActor.h"
 #include "AnatomyAssemblyDefinition.h"
+#include "AnatomyClipPlaneActor.h"
 #include "AnatomyPartActor.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -178,6 +179,19 @@ bool FAnatomyMissCounterTest::RunTest(const FString&)
 	TestEqual(TEXT("label by index"), Asm->GetPartLabel(1).ToString(), FString(TEXT("L2")));
 	TestTrue(TEXT("Learn by default: ghosts shown"), Asm->AreGhostsShown());
 
+	// Parts rest on the tray (assembly at the origin, so assembly-local = world).
+	const double TrayTop = AnatomyLayout::TrayTopZ(Asm->TrayOffset);
+	if (const AAnatomyPartActor* First = Asm->GetPart(0))
+	{
+		TestEqual(TEXT("part bottom on the tray top"), First->GetMeshComponent()->Bounds.GetBox().Min.Z, TrayTop, 0.1);
+	}
+
+	// A clip plane at rest does not clip (it would hide the tray parts).
+	if (const AAnatomyClipPlaneActor* Clip = World->SpawnActor<AAnatomyClipPlaneActor>(AAnatomyClipPlaneActor::StaticClass(), FTransform(FVector(0, 0, TrayTop + 1.0))))
+	{
+		TestFalse(TEXT("clip plane at rest is not clipping"), Clip->IsClipping());
+	}
+
 	AAnatomyPartActor* L1 = Asm->GetPart(0);
 	AAnatomyPartActor* L2 = Asm->GetPart(1);
 	if (TestNotNull(TEXT("part 0"), L1) && TestNotNull(TEXT("part 1"), L2))
@@ -214,6 +228,30 @@ bool FAnatomyMissCounterTest::RunTest(const FString&)
 
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnatomyLayoutTest, "MedXR.Anatomy.Layout.PartsRestOnTray",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FAnatomyLayoutTest::RunTest(const FString&)
+{
+	using namespace AnatomyLayout;
+	const FVector Offset(0.0, 45.0, -5.0);
+	TestEqual(TEXT("tray top is 0.5 cm below the offset"), TrayTopZ(Offset), -5.5, 1e-6);
+	TestEqual(TEXT("tray centre"), TrayCentre(Offset).Z, -6.5, 1e-6);
+
+	const FBox Cube(FVector(-50.0), FVector(50.0));
+	TestEqual(TEXT("centred cube, scale 0.1: pivot half-height above"), RestingPivotZ(Cube, FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.1)), 10.0), 15.0, 1e-4);
+
+	const FBox BasePivot(FVector(0.0), FVector(10.0, 10.0, 20.0));
+	TestEqual(TEXT("pivot at the base: pivot on the surface"), RestingPivotZ(BasePivot, FTransform::Identity, 10.0), 10.0, 1e-4);
+
+	const FBox Tall(FVector(-1.0, -1.0, -4.0), FVector(1.0, 1.0, 4.0));
+	const FQuat OnItsSide(FVector::ForwardVector, UE_HALF_PI);
+	TestEqual(TEXT("tall part laid on its side rests lower"), RestingPivotZ(Tall, FTransform(OnItsSide), 0.0), 1.0, 1e-4);
+	TestEqual(TEXT("yaw does not change the height"), RestingPivotZ(Tall, FTransform(FQuat(FVector::UpVector, 0.6)), 0.0), 4.0, 1e-4);
+
+	TestEqual(TEXT("no bounds: pivot on the surface"), RestingPivotZ(FBox(ForceInit), FTransform::Identity, 3.0), 3.0, 1e-6);
 	return true;
 }
 

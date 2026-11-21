@@ -45,11 +45,12 @@ void AAnatomyClipPlaneActor::BeginPlay()
 				Plane->AttachToComponent(Left, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 				Plane->SetRelativeLocationAndRotation(FVector(12, 0, 0), FRotator(0, 0, 0));
 				Grabbable->Deactivate();
+				bClipActive = true; // a hand-mounted plane clips for the whole session
 				SetActorTickEnabled(true);
 			}
 		}
 	}
-	PushToCollection();
+	PushToCollection(); // at rest: pushes a zero normal, so nothing is clipped until the plane is picked up
 }
 
 void AAnatomyClipPlaneActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -66,11 +67,14 @@ void AAnatomyClipPlaneActor::Tick(float DeltaSeconds)
 
 void AAnatomyClipPlaneActor::HandleGrabbed(UMedXRGrabbableComponent* G, UMedXRInteractorComponent* I)
 {
+	bClipActive = true;
+	PushToCollection();
 	SetActorTickEnabled(true);
 }
 
 void AAnatomyClipPlaneActor::HandleReleased(UMedXRGrabbableComponent* G, UMedXRInteractorComponent* I)
 {
+	bClipActive = bFollowOffHand; // let go: stop clipping (see the class comment)
 	PushToCollection();
 	SetActorTickEnabled(bFollowOffHand);
 }
@@ -92,7 +96,7 @@ void AAnatomyClipPlaneActor::PushToCollection() const
 	}
 	// A zero normal makes dot() == 0 everywhere, i.e. nothing is clipped.
 	const FVector P = Plane->GetComponentLocation();
-	const FVector N = bClipEnabled ? Plane->GetUpVector() : FVector::ZeroVector;
+	const FVector N = IsClipping() ? Plane->GetUpVector() : FVector::ZeroVector;
 	UKismetMaterialLibrary::SetVectorParameterValue(const_cast<AAnatomyClipPlaneActor*>(this), MPC, S->PlanePointParam, FLinearColor(P.X, P.Y, P.Z, 0.f));
 	UKismetMaterialLibrary::SetVectorParameterValue(const_cast<AAnatomyClipPlaneActor*>(this), MPC, S->PlaneNormalParam, FLinearColor(N.X, N.Y, N.Z, 0.f));
 }

@@ -6,6 +6,7 @@
 #include "AnatomyPartActor.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Interaction/MedXRGrabbableComponent.h"
 #include "Interaction/MedXRPawn.h"
@@ -43,7 +44,7 @@ AAnatomyAssemblyActor::AAnatomyAssemblyActor()
 	Tray = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Tray"));
 	Tray->SetupAttachment(AssemblyRoot);
 	Tray->SetStaticMesh(Cube.Object);
-	Tray->SetRelativeLocation(TrayOffset - FVector(0, 0, 1.5));
+	Tray->SetRelativeLocation(AnatomyLayout::TrayCentre(TrayOffset)); // per instance in OnConstruction
 	Tray->SetRelativeScale3D(FVector(0.4, 0.4, 0.02));
 	Tray->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Tray->SetCastShadow(false);
@@ -54,6 +55,13 @@ AAnatomyAssemblyActor::AAnatomyAssemblyActor()
 	Handle->Priority = 0;
 
 	GuideWidgetClass = UAnatomyGuideWidget::StaticClass();
+}
+
+void AAnatomyAssemblyActor::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	// The constructor only sees the class default; a level instance's TrayOffset must move the tray mesh too.
+	Tray->SetRelativeLocation(AnatomyLayout::TrayCentre(TrayOffset));
 }
 
 void AAnatomyAssemblyActor::BeginPlay()
@@ -195,11 +203,16 @@ void AAnatomyAssemblyActor::BuildParts()
 
 		// Scatter on the tray with a modest random yaw.
 		const FVector2D Disc = FVector2D(Rng.FRandRange(-1.f, 1.f), Rng.FRandRange(-1.f, 1.f)).GetSafeNormal() * Rng.FRandRange(0.2f, 1.f) * ScatterRadiusCm;
-		const FVector TrayLocal = TrayOffset + FVector(Disc.X, Disc.Y, 4.0);
 		const FQuat Yaw(FVector::UpVector, FMath::DegreesToRadians(Rng.FRandRange(-Settings->ScatterMaxYawDeg, Settings->ScatterMaxYawDeg)));
+		const FQuat WorldRot = Yaw * RootWorld.GetRotation() * Def.TargetRelative.GetRotation();
+
+		// Rest the part on the tray: its lowest point (rotated, scaled bounds in assembly-local cm) on the tray top.
+		const FTransform PartLocal(RootWorld.GetRotation().Inverse() * WorldRot, FVector::ZeroVector, Def.TargetRelative.GetScale3D());
+		const double PivotZ = AnatomyLayout::RestingPivotZ(Def.Mesh->GetBoundingBox(), PartLocal, AnatomyLayout::TrayTopZ(TrayOffset));
+		const FVector TrayLocal(TrayOffset.X + Disc.X, TrayOffset.Y + Disc.Y, PivotZ);
+
 		// Parts carry the target's scale so they match their ghost (snap commits at relative scale 1 under the target).
-		const FTransform SpawnTM(Yaw * RootWorld.GetRotation() * Def.TargetRelative.GetRotation(), RootWorld.TransformPosition(TrayLocal),
-			RootWorld.GetScale3D() * Def.TargetRelative.GetScale3D());
+		const FTransform SpawnTM(WorldRot, RootWorld.TransformPosition(TrayLocal), RootWorld.GetScale3D() * Def.TargetRelative.GetScale3D());
 
 		FActorSpawnParameters Params;
 		Params.Owner = this;

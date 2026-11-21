@@ -1,6 +1,11 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "CommonBorder.h"
+#include "Components/BorderSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Misc/AutomationTest.h"
+#include "Training/MedXRModuleDef.h"
 #include "UObject/Package.h"
 #include "ViewModels/MedXRComponentViewModels.h"
 #include "ViewModels/MedXRHubViewModels.h"
@@ -336,6 +341,122 @@ bool FMedXRHostRootAfterConstructTest::RunTest(const FString&)
 	if (TestEqual(TEXT("root and the deferred screen after construction"), Early->GetNumScreens(), 2))
 	{
 		TestTrue(TEXT("root first"), Early->GetRootScreen() && Early->GetRootScreen()->IsA<UMedXRPauseScreen>());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMedXRHubHostHoldsHeightTest, "MedXR.UI.Screens.HubHostHoldsHeight", MedXRComponentTests::Flags)
+bool FMedXRHubHostHoldsHeightTest::RunTest(const FString&)
+{
+	using namespace MedXRComponentTests;
+	UMedXRHubHost* Host = MakeWidget<UMedXRHubHost>();
+	if (!TestNotNull(TEXT("hub host"), Host))
+	{
+		return true;
+	}
+	// A hub with three cards and no world context (InitializeViewModel would query the Asset Manager).
+	UMedXRHubViewModel* Hub = MakeVM<UMedXRHubViewModel>();
+	TArray<UMedXRModuleDef*> Modules;
+	for (int32 K = 0; K < 3; ++K)
+	{
+		UMedXRModuleDef* Def = NewObject<UMedXRModuleDef>(GetTransientPackage(), NAME_None, RF_Transient);
+		Def->DisplayName = FText::FromString(FString::Printf(TEXT("Module %d"), K));
+		Def->SortOrder = K;
+		Def->StepCount = 5;
+		Modules.Add(Def);
+	}
+	Hub->SetModules(Modules);
+	Host->SetViewModel(Hub);
+
+	const TSharedRef<SWidget> Slate = Host->TakeWidget();
+	Slate->SlatePrepass(1.f);
+	const float HubHeight = Slate->GetDesiredSize().Y;
+	TestTrue(TEXT("hub host has a height"), HubHeight > 100.f);
+
+	// Settings (shorter than the hub) pushed on top: the host must not shrink, or the world panel re-centres.
+	UMedXRScreen* Settings = Host->PushScreen(UMedXRSettingsScreen::StaticClass(), MakeVM<UMedXRSettingsViewModel>());
+	TestTrue(TEXT("settings pushed on the hub host"), Settings && Settings->IsA<UMedXRSettingsScreen>());
+	Slate->SlatePrepass(1.f);
+	const float WithSettings = Slate->GetDesiredSize().Y;
+	TestTrue(FString::Printf(TEXT("host holds the hub height with settings open (%.0f -> %.0f)"), HubHeight, WithSettings),
+		WithSettings >= HubHeight - 0.5f);
+	TestTrue(FString::Printf(TEXT("held height covers the hub (%.0f, hub %.0f)"), Host->GetHeldHeight(), HubHeight),
+		Host->GetHeldHeight() >= HubHeight - 0.5f);
+
+	TestTrue(TEXT("Done returns to the hub"), Host->PopScreen());
+	Slate->SlatePrepass(1.f);
+	TestTrue(TEXT("host keeps its height after Done"), Slate->GetDesiredSize().Y >= WithSettings - 0.5f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMedXRSegmentFillAfterConstructTest, "MedXR.UI.Segment.FillAfterConstruct", MedXRComponentTests::Flags)
+bool FMedXRSegmentFillAfterConstructTest::RunTest(const FString&)
+{
+	using namespace MedXRComponentTests;
+	// The settings screen switches fill on after the control's tree exists (ConstructWidget runs Initialize).
+	UMedXRSegmentedControl* Control = MakeWidget<UMedXRSegmentedControl>();
+	if (!TestNotNull(TEXT("segmented control"), Control))
+	{
+		return true;
+	}
+	TArray<FMedXRSegmentOption> Options;
+	Options.AddDefaulted(2);
+	Options[0].Label = FText::FromString(TEXT("Standing"));
+	Options[1].Label = FText::FromString(TEXT("Seated"));
+	Control->SetFillWidth(true);
+	Control->SetOptions(Options);
+
+	UCommonBorder* Track = Find<UCommonBorder>(Control, TEXT("Track"));
+	const UBorderSlot* TrackSlot = Track ? Cast<UBorderSlot>(Track->GetContentSlot()) : nullptr;
+	TestTrue(TEXT("track content slot fills"), TrackSlot && TrackSlot->GetHorizontalAlignment() == HAlign_Fill);
+	UHorizontalBox* Row = Find<UHorizontalBox>(Control, TEXT("Options"));
+	if (TestTrue(TEXT("two options"), Row && Row->GetChildrenCount() == 2))
+	{
+		for (int32 K = 0; K < 2; ++K)
+		{
+			const UHorizontalBoxSlot* S = Cast<UHorizontalBoxSlot>(Row->GetChildAt(K)->Slot);
+			TestTrue(FString::Printf(TEXT("option %d shares the row"), K), S && S->GetSize().SizeRule == ESlateSizeRule::Fill);
+		}
+	}
+
+	// Laid out 560 px wide, each option gets half (minus the 4 px track padding and the 4 px gap), not 168 px.
+	const TSharedRef<SWidget> Slate = Control->TakeWidget();
+	Slate->SlatePrepass(1.f);
+	const FGeometry Root = FGeometry::MakeRoot(FVector2D(560.f, 96.f), FSlateLayoutTransform());
+	FArrangedChildren Level1(EVisibility::Visible);
+	Slate->ArrangeChildren(Root, Level1);
+	UWidget* First = Row ? Row->GetChildAt(0) : nullptr;
+	if (First && First->GetCachedWidget().IsValid())
+	{
+		// Walk down the arranged tree until the first option's Slate widget is found.
+		TFunction<bool(const FArrangedWidget&, float&)> FindWidth = [&](const FArrangedWidget& Node, float& OutWidth) -> bool
+		{
+			if (Node.Widget == First->GetCachedWidget())
+			{
+				OutWidth = Node.Geometry.GetLocalSize().X;
+				return true;
+			}
+			FArrangedChildren Kids(EVisibility::Visible);
+			Node.Widget->ArrangeChildren(Node.Geometry, Kids);
+			for (int32 I = 0; I < Kids.Num(); ++I)
+			{
+				if (FindWidth(Kids[I], OutWidth))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		float Width = 0.f;
+		bool bFound = false;
+		for (int32 I = 0; I < Level1.Num() && !bFound; ++I)
+		{
+			bFound = FindWidth(Level1[I], Width);
+		}
+		if (TestTrue(TEXT("first option arranged"), bFound))
+		{
+			TestTrue(FString::Printf(TEXT("first option fills half the track (%.0f px)"), Width), Width > 260.f);
+		}
 	}
 	return true;
 }

@@ -87,6 +87,8 @@ private:
 	void RebuildOptions();
 	void ApplySelection();
 
+	void ApplyTrackAlignment();
+
 	UPROPERTY(Transient) TObjectPtr<UCommonBorder> TrackBorder;
 	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> Track;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMedXRButton>> Buttons;

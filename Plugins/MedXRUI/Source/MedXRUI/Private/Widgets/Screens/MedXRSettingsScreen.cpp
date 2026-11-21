@@ -108,18 +108,18 @@ UMedXRSegmentedControl* UMedXRSettingsScreen::AddSettingRow(UWidgetTree& Tree, U
 		}
 	}
 
-	const float RowGap = bCompact ? (bFirst ? Space4 : Space2) : (bFirst ? Space8 : Space6);
+	const float Gap = bCompact ? (bFirst ? Space4 : Space2) : (bFirst ? Space8 : Space6);
 	if (bInline)
 	{
 		UHorizontalBox* Row = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), *(Name.ToString() + TEXT("Row")));
-		AddRow(Column, Row, RowGap);
+		AddRow(Column, Row, Gap);
 		AddColumn(*Row, Words, 0.f, VAlign_Center, /*bFill*/ true);
 		USizeBox* Box = MakeFixedWidth(Tree, *(Name.ToString() + TEXT("Width")), bCompact ? CompactInlineControlPx : FullControlPx, Control);
 		AddColumn(*Row, Box, bCompact ? Space4 : Space6, VAlign_Center);
 	}
 	else
 	{
-		AddRow(Column, Words, RowGap);
+		AddRow(Column, Words, Gap);
 		AddRow(Column, Control, Space2, HAlign_Fill);
 	}
 	return Control;

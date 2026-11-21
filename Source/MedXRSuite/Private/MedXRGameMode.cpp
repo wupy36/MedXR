@@ -33,6 +33,9 @@ namespace
 	/** Slightly below the eyes, so it reads like a held tablet. */
 	constexpr float PauseMenuDropCm = 10.f;
 
+	/** Degrees per mouse axis unit, the engine's default controller yaw/pitch input scale. */
+	constexpr float DesktopLookDegPerUnit = 2.5f;
+
 	/** Same test as UHeadMountedDisplayFunctionLibrary::IsHeadMountedDisplayEnabled, which lives in the XRBase plugin. */
 	bool IsHMDEnabled()
 	{
@@ -298,6 +301,9 @@ void AMedXRGameMode::ConfigureDesktopInput(APlayerController& PC)
 	DesktopInput->BindKey(EKeys::M, IE_Pressed, this, &AMedXRGameMode::TogglePause).bExecuteWhenPaused = true;
 	DesktopInput->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AMedXRGameMode::HandleDesktopClickPressed).bExecuteWhenPaused = true;
 	DesktopInput->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AMedXRGameMode::HandleDesktopClickReleased).bExecuteWhenPaused = true;
+	// Right-drag look. Only the right button turns the camera, so left click stays free for panels.
+	DesktopInput->BindAxisKey(EKeys::MouseX, this, &AMedXRGameMode::HandleDesktopLookX).bExecuteWhenPaused = true;
+	DesktopInput->BindAxisKey(EKeys::MouseY, this, &AMedXRGameMode::HandleDesktopLookY).bExecuteWhenPaused = true;
 	PC.PushInputComponent(DesktopInput);
 
 	// World panels are clicked through a widget interaction component, never the OS cursor directly.
@@ -337,6 +343,26 @@ void AMedXRGameMode::HandleDesktopClickReleased()
 	bDesktopPointerPressed = false;
 }
 
+void AMedXRGameMode::HandleDesktopLookX(float Value)
+{
+	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	AMedXRPawn* Pawn = GetMedXRPawn();
+	if (Value != 0.f && PC && Pawn && PC->IsInputKeyDown(EKeys::RightMouseButton))
+	{
+		Pawn->AddDesktopLook(Value * DesktopLookDegPerUnit, 0.f);
+	}
+}
+
+void AMedXRGameMode::HandleDesktopLookY(float Value)
+{
+	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	AMedXRPawn* Pawn = GetMedXRPawn();
+	if (Value != 0.f && PC && Pawn && PC->IsInputKeyDown(EKeys::RightMouseButton))
+	{
+		Pawn->AddDesktopLook(0.f, Value * DesktopLookDegPerUnit); // mouse up = look up
+	}
+}
+
 void AMedXRGameMode::ApplyDesktopInputConfig(bool bMenuOpen) const
 {
 	if (!bDesktop)
@@ -351,8 +377,9 @@ void AMedXRGameMode::ApplyDesktopInputConfig(bool bMenuOpen) const
 		return;
 	}
 	// "All", not "Menu": Menu would block the game input component, and with it Escape/M closing the menu.
+	// Open: capture only during right-drag (look); left clicks reach the desktop pointer without capturing the mouse.
 	const FUIInputConfig Config = bMenuOpen
-		? FUIInputConfig(ECommonInputMode::All, EMouseCaptureMode::NoCapture, EMouseLockMode::DoNotLock, false)
+		? FUIInputConfig(ECommonInputMode::All, EMouseCaptureMode::CaptureDuringRightMouseDown, EMouseLockMode::DoNotLock, false)
 		: FUIInputConfig(ECommonInputMode::All, EMouseCaptureMode::CaptureDuringMouseDown, EMouseLockMode::DoNotLock, false);
 	Router->SetActiveUIInputConfig(Config, this);
 }
