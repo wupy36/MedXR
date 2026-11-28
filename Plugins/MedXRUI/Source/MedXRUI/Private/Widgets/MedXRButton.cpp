@@ -15,6 +15,8 @@ UMedXRButton::UMedXRButton(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	Style = StyleForVariant(Variant); // the style carries the 64 px minimum target size
+	// Click on press: an XR ray drifts while the trigger is squeezed, and a release-click would miss the button.
+	ClickMethod = EButtonClickMethod::MouseDown;
 }
 
 TSubclassOf<UCommonButtonStyle> UMedXRButton::StyleForVariant(EMedXRButtonVariant InVariant)

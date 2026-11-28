@@ -46,11 +46,19 @@ def create_data_asset(name, folder, cls):
 # Input
 
 INPUT_KEYS = {
-    "IA_SelectLeft":  ["OculusTouch_Left_Trigger_Axis", "ValveIndex_Left_Trigger_Axis"],
-    "IA_SelectRight": ["OculusTouch_Right_Trigger_Axis", "ValveIndex_Right_Trigger_Axis"],
+    "IA_SelectLeft":  ["OculusTouch_Left_Trigger_Axis", "ValveIndex_Left_Trigger_Axis",
+                      "OculusTouch_Left_Trigger_Click", "MixedReality_Left_Trigger_Axis", "Vive_Left_Trigger_Axis"],
+    "IA_SelectRight": ["OculusTouch_Right_Trigger_Axis", "ValveIndex_Right_Trigger_Axis",
+                      "OculusTouch_Right_Trigger_Click", "MixedReality_Right_Trigger_Axis", "Vive_Right_Trigger_Axis"],
     "IA_GripLeft":    ["OculusTouch_Left_Grip_Axis", "ValveIndex_Left_Grip_Axis"],
     "IA_GripRight":   ["OculusTouch_Right_Grip_Axis", "ValveIndex_Right_Grip_Axis"],
+    "IA_Menu":        ["OculusTouch_Left_X_Click", "OculusTouch_Left_Y_Click"],
 }
+
+# Actions that are not AXIS1D. Mapping X/Y also makes OpenXR expose those buttons.
+INPUT_VALUE_TYPES = {"IA_Menu": unreal.InputActionValueType.BOOLEAN}
+# Actions that must still fire while the game is paused (X/Y closes the pause menu).
+INPUT_WHEN_PAUSED = {"IA_Menu"}
 
 
 def make_input():
@@ -58,21 +66,37 @@ def make_input():
     for name in INPUT_KEYS:
         ia, created = create_data_asset(name, INPUT, unreal.InputAction)
         if created:
-            ia.set_editor_property("value_type", unreal.InputActionValueType.AXIS1D)
+            ia.set_editor_property("value_type", INPUT_VALUE_TYPES.get(name, unreal.InputActionValueType.AXIS1D))
+            if name in INPUT_WHEN_PAUSED:
+                ia.set_editor_property("trigger_when_paused", True)
+            ia.set_editor_property("action_description", unreal.Text(name[3:].replace("Left", " Left").replace("Right", " Right")))  # "IA_GripLeft" -> "Grip Left"; OpenXR warns on empty/duplicate descriptions
             eal.save_loaded_asset(ia)
             log(f"created {name}")
         actions[name] = ia
 
     imc, created = create_data_asset("IMC_MedXRHands", INPUT, unreal.InputMappingContext)
-    if created or len(imc.get_editor_property("mappings")) == 0:
+    if created:
         imc.set_editor_property("context_description", unreal.Text("MedXR hands"))
-        for name, keys in INPUT_KEYS.items():
-            for k in keys:
-                key = unreal.Key()
-                key.import_text(k)  # FKey's name is not exposed as a property; text import sets it
-                imc.map_key(actions[name], key)
+    # Map only the (action, key) pairs that are missing, so re-runs add new keys without duplicating old ones.
+    # UE 5.8: mappings live under default_key_mappings; the legacy "mappings" list is always empty.
+    existing = {(m.get_editor_property("action").get_name(), m.get_editor_property("key").export_text())
+                for m in imc.get_editor_property("default_key_mappings").get_editor_property("mappings")
+                if m.get_editor_property("action")}
+    added = 0
+    for name, keys in INPUT_KEYS.items():
+        for k in keys:
+            if (name, k) in existing:
+                continue
+            key = unreal.Key()
+            key.import_text(k)  # FKey's name is not exposed as a property; text import sets it
+            if not unreal.InputLibrary.key_is_valid(key):
+                log(f"skipped invalid key {k}")
+                continue
+            imc.map_key(actions[name], key)
+            added += 1
+    if created or added:
         eal.save_loaded_asset(imc)
-        log("created IMC_MedXRHands")
+        log(f"IMC_MedXRHands: {added} mapping(s) added")
 
 
 # ---------------------------------------------------------------------------------------------------------------------

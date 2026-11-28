@@ -34,6 +34,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "MedXR")
 	FOnMedXRInputSourceChanged OnInputSourceChanged;
 
+	/** Fires once per press of the grab input (trigger), whatever it hit. Used to retire the controller hint. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnGrabPressed, UMedXRInteractorComponent*);
+	FOnGrabPressed OnGrabPressed;
+
 	/** Sources are tried in order: hand tracking first if preferred and tracked, else controller. */
 	void SetInputSources(const IMedXRInputSource* InControllerSource, const IMedXRInputSource* InHandSource);
 
@@ -41,8 +45,17 @@ public:
 	const FTransform& GetHandPose() const { return State.Pose; }
 	FName GetActiveSourceName() const { return ActiveSourceName; }
 
-	/** Grab value that drives select: max(Select, Grip). */
-	float GetGrabValue() const { return FMath::Max(State.Select, State.Grip); }
+	/** Grab value that drives select: the trigger on a controller (bTriggerOnlyGrab), else max(Select, Grip). */
+	float GetGrabValue() const;
+
+	/** Select (trigger or pinch) is past the press threshold. Menus respond to select only, never to grip. */
+	bool IsSelectHeld() const;
+
+	/** One-line live input readout for the on-controller debug text. */
+	FString GetDebugString() const;
+
+	/** True while this hand is driven by a motion controller (not hand tracking). */
+	bool IsUsingController() const { return ActiveSourceName == TEXT("Controller"); }
 
 	/** Precision mode = grip and trigger both held while grabbing. */
 	UFUNCTION(BlueprintPure, Category = "MedXR")
@@ -94,6 +107,8 @@ private:
 	 * pokes skip buttons riding on this same hand, and with bPausedOnly anything not flagged bWorksWhilePaused.
 	 */
 	IMedXRInteractable* FindBestInteractable(const FVector& Center, float Radius, bool bPokeables, bool bPausedOnly = false) const;
+	/** First selectable interactable along the aim ray (controllers only), with its distance. */
+	IMedXRInteractable* FindRayInteractable(float& OutDistance) const;
 	static IMedXRInteractable* ResolveInteractable(UPrimitiveComponent* Hit, bool bPokeables);
 	static IMedXRInteractable* AsInteractable(const TWeakObjectPtr<UObject>& Obj);
 
@@ -110,11 +125,20 @@ private:
 	TWeakObjectPtr<UObject> HoveredObject;
 	TWeakObjectPtr<UObject> HeldObject;
 	TWeakObjectPtr<UObject> PokedObject;
+	/** HoveredObject came from the aim ray rather than the reach sphere. */
+	bool bHoverByRay = false;
+	float RayHoverDistance = 0.f;
+	/** Push button under the aim ray (controllers): the trigger presses it. */
+	mutable TWeakObjectPtr<class UMedXRPokeButtonComponent> RayButton;
+	/** Diagnostic: what the last aim-ray trace hit. */
+	mutable FString LastRayHitName;
 
 	FTimerHandle HapticStopTimer;
 
 	TWeakObjectPtr<UWidgetInteractionComponent> WidgetPointer;
 	TWeakObjectPtr<UStaticMeshComponent> RayVisual;
+	/** Pointer offset from the grip, used when the source has no aim pose (hand tracking). */
+	FTransform PointerGripRelative = FTransform::Identity;
 	bool bWidgetPressed = false;
 	bool bWasOverInteractableWidget = false;
 };

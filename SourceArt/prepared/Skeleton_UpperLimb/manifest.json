@@ -1,0 +1,79 @@
+{
+  "units": "cm",
+  "name": "Skeleton - Upper limb",
+  "attribution": "skeleton_A_pose.fbx - source and licence to be filled in",
+  "parts": [
+    {
+      "file": "01_Clavicle.glb",
+      "label": "Clavicle",
+      "target_cm": [
+        -24.2931,
+        -51.482,
+        13.0291
+      ],
+      "triangles": 602,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "02_Scapula.glb",
+      "label": "Scapula",
+      "target_cm": [
+        -19.7353,
+        -45.8086,
+        6.6336
+      ],
+      "triangles": 1732,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "03_Humerus.glb",
+      "label": "Humerus",
+      "target_cm": [
+        -3.7081,
+        -34.3806,
+        10.0429
+      ],
+      "triangles": 1792,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "04_Radius_and_ulna.glb",
+      "label": "Radius and ulna",
+      "target_cm": [
+        15.7147,
+        -12.0179,
+        12.4846
+      ],
+      "triangles": 1572,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "05_Carpal_bones.glb",
+      "label": "Carpal bones",
+      "target_cm": [
+        25.0795,
+        0.1035,
+        16.6731
+      ],
+      "triangles": 980,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "06_Hand.glb",
+      "label": "Hand",
+      "target_cm": [
+        28.2576,
+        7.5998,
+        16.2337
+      ],
+      "triangles": 3120,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    }
+  ]
+}

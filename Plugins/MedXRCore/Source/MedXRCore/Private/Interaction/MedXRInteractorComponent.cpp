@@ -5,6 +5,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Input/MedXRInputSource.h"
+#include "Interaction/MedXRGrabbableComponent.h"
 #include "Interaction/MedXRInteractable.h"
 #include "Interaction/MedXRPokeButtonComponent.h"
 #include "MedXRCore.h"
@@ -44,6 +45,28 @@ void UMedXRInteractorComponent::SetInputSources(const IMedXRInputSource* InContr
 	HandSource = InHandSource;
 }
 
+bool UMedXRInteractorComponent::IsSelectHeld() const
+{
+	return State.Select >= GetDefault<UMedXRSettings>()->SelectReleaseThreshold;
+}
+
+FString UMedXRInteractorComponent::GetDebugString() const
+{
+	const UWidgetInteractionComponent* Pointer = WidgetPointer.Get();
+	return FString::Printf(TEXT("%s  T %.2f  G %.2f\nUI %s  aim %s"), *ActiveSourceName.ToString(), State.Select, State.Grip,
+		IsPointingAtWidget() ? TEXT("button") : (Pointer && Pointer->IsOverHitTestVisibleWidget() ? TEXT("panel") : TEXT("-")),
+		State.bHasAim ? TEXT("yes") : TEXT("no"));
+}
+
+float UMedXRInteractorComponent::GetGrabValue() const
+{
+	if (IsUsingController() && GetDefault<UMedXRSettings>()->bTriggerOnlyGrab)
+	{
+		return State.Select;
+	}
+	return FMath::Max(State.Select, State.Grip);
+}
+
 bool UMedXRInteractorComponent::IsPrecisionRequested() const
 {
 	const float T = GetDefault<UMedXRSettings>()->SelectPressThreshold;
@@ -66,6 +89,18 @@ void UMedXRInteractorComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	}
 
 	SetWorldLocationAndRotation(State.Pose.GetLocation(), State.Pose.GetRotation());
+	if (UWidgetInteractionComponent* Pointer = WidgetPointer.Get())
+	{
+		// Controllers: the ray follows the runtime's aim pose, so it points where Meta's own system rays point.
+		if (State.bHasAim)
+		{
+			Pointer->SetWorldLocationAndRotation(State.AimPose.GetLocation(), State.AimPose.GetRotation());
+		}
+		else
+		{
+			Pointer->SetRelativeTransform(PointerGripRelative);
+		}
+	}
 
 	// While paused (wrist menu open) only the UI pointer and bWorksWhilePaused buttons work; the scene stays frozen.
 	const UWorld* World = GetWorld();
@@ -75,7 +110,7 @@ void UMedXRInteractorComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		UpdateWidgetPointer();
 		bool bPressed = false, bReleased = false;
 		UpdateGrabEdges(bPressed, bReleased);
-		if (bPressed && IsPointingAtWidget())
+		if (bPressed && IsSelectHeld() && IsPointingAtWidget())
 		{
 			WidgetPointer->PressPointerKey(EKeys::LeftMouseButton);
 			bWidgetPressed = true;
@@ -84,6 +119,7 @@ void UMedXRInteractorComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		else if (bReleased)
 		{
 			ReleaseWidgetPress();
+			ForceRelease(); // the trigger came up while paused: drop what this hand held, as it would unpaused
 		}
 		return;
 	}
@@ -103,6 +139,7 @@ void UMedXRInteractorComponent::SetWidgetPointer(UWidgetInteractionComponent* In
 		// The pointer traces in its own tick, so it must run after this component has moved to the hand.
 		InPointer->AddTickPrerequisiteComponent(this);
 		InPointer->PrimaryComponentTick.bTickEvenWhenPaused = true;
+		PointerGripRelative = InPointer->GetRelativeTransform();
 	}
 	if (InRayVisual)
 	{
@@ -125,16 +162,36 @@ void UMedXRInteractorComponent::UpdateWidgetPointer()
 	}
 
 	// A held object or a 3D interactable in reach owns the hand; the ray stays out of the way.
-	const bool bHandBusy = HeldObject.IsValid() || HoveredObject.IsValid();
+	// An object found by the ray does not: a panel in front of it must still be hit-tested.
+	const bool bHandBusy = HeldObject.IsValid() || (HoveredObject.IsValid() && !bHoverByRay);
 	Pointer->bEnableHitTesting = !bHandBusy;
 
 	const bool bOverPanel = !bHandBusy && Pointer->IsOverHitTestVisibleWidget();
+	// Controllers always show the ray (to the panel, to the object it would grab, or a short idle stub).
+	float RayLength = 0.f;
+	if (bOverPanel)
+	{
+		RayLength = static_cast<float>(Pointer->GetLastHitResult().Distance);
+	}
+	else if (!bHandBusy && bHoverByRay && HoveredObject.IsValid())
+	{
+		RayLength = RayHoverDistance;
+	}
+	else if (!bHandBusy && RayButton.IsValid())
+	{
+		RayLength = RayHoverDistance;
+	}
+	else if (!bHandBusy && IsUsingController())
+	{
+		RayLength = GetDefault<UMedXRSettings>()->PointerIdleLengthCm;
+	}
+	const bool bShowRay = RayLength > 0.f;
 	if (UStaticMeshComponent* Ray = RayVisual.Get())
 	{
-		Ray->SetVisibility(bOverPanel);
-		if (bOverPanel)
+		Ray->SetVisibility(bShowRay);
+		if (bShowRay)
 		{
-			const float Length = FMath::Max(1.f, static_cast<float>(Pointer->GetLastHitResult().Distance));
+			const float Length = FMath::Max(1.f, RayLength);
 			const float Thickness = GetDefault<UMedXRSettings>()->PointerRayThicknessCm / 100.f;
 			// Basic-shape cylinder: 100 units tall along its Z, centred. The visual is rotated so Z runs along +X.
 			Ray->SetRelativeScale3D(FVector(Thickness, Thickness, Length / 100.f));
@@ -165,6 +222,10 @@ void UMedXRInteractorComponent::UpdateGrabEdges(bool& bOutPressed, bool& bOutRel
 	}
 	bOutPressed = bGrabDown && !bWasDown;
 	bOutReleased = !bGrabDown && bWasDown;
+	if (bOutPressed)
+	{
+		OnGrabPressed.Broadcast(this);
+	}
 }
 
 void UMedXRInteractorComponent::ReleaseWidgetPress()
@@ -325,6 +386,45 @@ IMedXRInteractable* UMedXRInteractorComponent::FindBestInteractable(const FVecto
 	return Best;
 }
 
+IMedXRInteractable* UMedXRInteractorComponent::FindRayInteractable(float& OutDistance) const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ObjectParams.AddObjectTypesToQuery(ECC_PhysicsBody);
+	// Complex (per-triangle) trace: imported meshes such as the bones may have no simple collision shapes.
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(MedXRInteractorRay), /*bTraceComplex*/ true);
+	Params.AddIgnoredActor(GetOwner());
+
+	const FVector Start = State.AimPose.GetLocation();
+	const FVector End = Start + State.AimPose.GetRotation().GetForwardVector() * GetDefault<UMedXRSettings>()->RayGrabMaxDistanceCm;
+	// All hits, nearest first: a decorative mesh with default collision in front of a control must not swallow the ray.
+	TArray<FHitResult> Hits;
+	World->LineTraceMultiByObjectType(Hits, Start, End, ObjectParams, Params);
+	Hits.Sort([](const FHitResult& A, const FHitResult& B) { return A.Distance < B.Distance; });
+	LastRayHitName = Hits.Num() > 0 ? FString::Printf(TEXT("%s.%s"), *GetNameSafe(Hits[0].GetActor()), *GetNameSafe(Hits[0].GetComponent())) : TEXT("nothing");
+	for (const FHitResult& Hit : Hits)
+	{
+		if (IMedXRInteractable* I = ResolveInteractable(Hit.GetComponent(), false); I && I->CanSelect(this))
+		{
+			OutDistance = static_cast<float>(Hit.Distance);
+			return I;
+		}
+		// Push buttons are not selectable; the trigger presses them directly (see UpdateSelect).
+		if (UMedXRPokeButtonComponent* Button = Cast<UMedXRPokeButtonComponent>(Hit.GetComponent()))
+		{
+			RayButton = Button;
+			OutDistance = static_cast<float>(Hit.Distance);
+			return nullptr;
+		}
+	}
+	return nullptr;
+}
+
 void UMedXRInteractorComponent::UpdateHover()
 {
 	if (HeldObject.IsValid())
@@ -332,7 +432,24 @@ void UMedXRInteractorComponent::UpdateHover()
 		return;
 	}
 
-	IMedXRInteractable* NewHover = FindBestInteractable(State.Pose.GetLocation(), GetDefault<UMedXRSettings>()->HoverRadiusCm, false);
+	const UMedXRSettings* Settings = GetDefault<UMedXRSettings>();
+	IMedXRInteractable* NewHover = FindBestInteractable(State.Pose.GetLocation(), Settings->HoverRadiusCm, false);
+	bHoverByRay = false;
+	RayButton.Reset();
+	if (!NewHover && Settings->bRayGrab && IsUsingController() && State.bHasAim)
+	{
+		float Distance = 0.f;
+		NewHover = FindRayInteractable(Distance);
+		// A UI panel in front of the object takes the ray.
+		const UWidgetInteractionComponent* Pointer = WidgetPointer.Get();
+		if ((NewHover || RayButton.IsValid()) && Pointer && Pointer->IsOverHitTestVisibleWidget() && Pointer->GetLastHitResult().Distance < Distance)
+		{
+			NewHover = nullptr;
+			RayButton.Reset();
+		}
+		bHoverByRay = NewHover != nullptr;
+		RayHoverDistance = Distance;
+	}
 	UObject* NewHoverObj = NewHover ? Cast<UObject>(NewHover) : nullptr;
 
 	if (NewHoverObj != HoveredObject.Get())
@@ -356,19 +473,41 @@ void UMedXRInteractorComponent::UpdateSelect(float DeltaTime)
 
 	if (bPressed)
 	{
+		const UWidgetInteractionComponent* Pointer = WidgetPointer.Get();
+		const UPrimitiveComponent* RayHit = Pointer ? Pointer->GetLastHitResult().GetComponent() : nullptr;
+		UE_LOG(LogMedXRCore, Log, TEXT("%s press (%s): select %.2f grip %.2f, hover %s%s, ray on %s, over button %d, aim ray hit %s"),
+			Hand == EControllerHand::Left ? TEXT("Left") : TEXT("Right"), *ActiveSourceName.ToString(), State.Select, State.Grip,
+			HoveredObject.IsValid() ? *HoveredObject->GetName() : TEXT("none"), bHoverByRay ? TEXT(" (ray)") : TEXT(""), RayHit ? *RayHit->GetName() : TEXT("nothing"),
+			IsPointingAtWidget(), *LastRayHitName);
+
 		IMedXRInteractable* Target = AsInteractable(HoveredObject);
 		if (Target && Target->CanSelect(this))
 		{
+			const bool bFromRay = bHoverByRay;
 			Target->OnHoverEnd(this);
 			HeldObject = HoveredObject;
 			HoveredObject.Reset();
+			bHoverByRay = false;
 			Target->OnSelect(this);
+			if (bFromRay)
+			{
+				// Ray grab: loose parts come to the hand; fixed controls (dials) are worked from where they are.
+				if (UMedXRGrabbableComponent* Grabbable = Cast<UMedXRGrabbableComponent>(HeldObject.Get()); Grabbable && Grabbable->bPullOnRayGrab)
+				{
+					Grabbable->PullToHand(this);
+				}
+			}
 			PlayHapticGrab();
 		}
-		else if (IsPointingAtWidget())
+		else if (IsSelectHeld() && IsPointingAtWidget())
 		{
 			WidgetPointer->PressPointerKey(EKeys::LeftMouseButton);
 			bWidgetPressed = true;
+			PlayHaptic(GetDefault<UMedXRSettings>()->HapticUIPressAmplitude, GetDefault<UMedXRSettings>()->HapticGrabDuration);
+		}
+		else if (UMedXRPokeButtonComponent* Button = RayButton.Get())
+		{
+			Button->Press(); // the button keeps its own cooldown
 			PlayHaptic(GetDefault<UMedXRSettings>()->HapticUIPressAmplitude, GetDefault<UMedXRSettings>()->HapticGrabDuration);
 		}
 	}
@@ -376,6 +515,17 @@ void UMedXRInteractorComponent::UpdateSelect(float DeltaTime)
 	{
 		ReleaseWidgetPress();
 		ForceRelease();
+	}
+
+	// Thumbstick forward/back while holding: push the object out along the ray or pull it in.
+	if (IsUsingController() && State.bHasAim && FMath::Abs(State.ThumbstickY) > 0.2f)
+	{
+		if (UMedXRGrabbableComponent* Grabbable = Cast<UMedXRGrabbableComponent>(HeldObject.Get()))
+		{
+			const UMedXRSettings* S = GetDefault<UMedXRSettings>();
+			const FVector Delta = State.AimPose.GetRotation().GetForwardVector() * (State.ThumbstickY * S->HoldPushSpeedCmPerSec * DeltaTime);
+			Grabbable->AdjustHoldDistance(this, Delta, 5.f, S->RayGrabMaxDistanceCm);
+		}
 	}
 
 	if (IMedXRInteractable* Held = AsInteractable(HeldObject))

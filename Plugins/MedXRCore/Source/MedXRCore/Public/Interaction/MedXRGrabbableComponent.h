@@ -57,6 +57,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Snap")
 	bool bLockWhenSnapped = true;
 
+	/** Ray grab brings this object to the hand. Off for large handles (e.g. a whole assembly), which are moved from where they are. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR")
+	bool bPullOnRayGrab = true;
+
 	UPROPERTY(BlueprintAssignable, Category = "MedXR|Grab")
 	FOnMedXRGrabEvent OnGrabbed;
 
@@ -90,6 +94,12 @@ public:
 	virtual void OnSelect(UMedXRInteractorComponent* Interactor) override;
 	virtual void OnHeldUpdate(UMedXRInteractorComponent* Interactor, float DeltaTime) override;
 	virtual void OnRelease(UMedXRInteractorComponent* Interactor) override;
+
+	/** Ray grab: moves the object so its bounds centre sits at the holding hand. Call right after OnSelect, one-handed only. */
+	void PullToHand(const UMedXRInteractorComponent* Interactor);
+
+	/** Moves a one-handed hold along a world direction (thumbstick push/pull), keeping it between MinCm and MaxCm from the hand. */
+	void AdjustHoldDistance(const UMedXRInteractorComponent* Interactor, const FVector& WorldDelta, float MinCm, float MaxCm);
 
 	/** Two-hand rotate + scale about the hands' midpoint. Public for tests. */
 	void UpdateTwoHand(const FVector& L, const FVector& R);

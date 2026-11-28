@@ -32,6 +32,7 @@ UMedXRCardFaceButton::UMedXRCardFaceButton(const FObjectInitializer& ObjectIniti
 	: Super(ObjectInitializer)
 {
 	Style = UMedXRButtonStyle_CardFace::StaticClass();
+	ClickMethod = EButtonClickMethod::MouseDown; // click on trigger press (see UMedXRButton)
 }
 
 bool UMedXRCardFaceButton::Initialize()

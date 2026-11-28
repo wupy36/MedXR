@@ -7,6 +7,8 @@
 #include "MedXRPawn.generated.h"
 
 class UCameraComponent;
+class FMedXRControllerInputSource;
+class UMotionControllerComponent;
 class UMedXRInteractorComponent;
 class UMedXRPokeButtonComponent;
 class UStaticMeshComponent;
@@ -87,6 +89,7 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void PossessedBy(AController* NewController) override;
+	virtual void Tick(float DeltaSeconds) override;
 
 private:
 	/** Desktop camera rotation relative to the VR origin (yaw and pitch only). */
@@ -102,6 +105,16 @@ private:
 
 	UFUNCTION()
 	void HandleTogglePressed(UMedXRPokeButtonComponent* Button);
+
+	/** Shows the controller model for controller input and the placeholder sphere otherwise. */
+	UFUNCTION()
+	void HandleInputSourceChanged(UMedXRInteractorComponent* Interactor, FName NewSource);
+
+	void HandleGrabPressed(UMedXRInteractorComponent* Interactor);
+	void RefreshHandVisuals(UMedXRInteractorComponent* Interactor);
+
+	bool bLeftHintDone = false;
+	bool bRightHintDone = false;
 
 	UPROPERTY(VisibleAnywhere, Category = "MedXR")
 	TObjectPtr<USceneComponent> VROrigin;
@@ -120,6 +133,27 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "MedXR")
 	TObjectPtr<UStaticMeshComponent> RightVisual;
+
+	/** Grip-pose motion controllers that carry the controller models (late-updated on the render thread). */
+	UPROPERTY(VisibleAnywhere, Category = "MedXR")
+	TObjectPtr<UMotionControllerComponent> LeftGrip;
+
+	UPROPERTY(VisibleAnywhere, Category = "MedXR")
+	TObjectPtr<UMotionControllerComponent> RightGrip;
+
+	/** Meta Quest Touch Plus models, shown while that hand is driven by a controller. */
+	UPROPERTY(VisibleAnywhere, Category = "MedXR")
+	TObjectPtr<UStaticMeshComponent> LeftController;
+
+	UPROPERTY(VisibleAnywhere, Category = "MedXR")
+	TObjectPtr<UStaticMeshComponent> RightController;
+
+	/** "Trigger" hint above each controller until that hand first presses the trigger. */
+	UPROPERTY(VisibleAnywhere, Category = "MedXR")
+	TObjectPtr<UTextRenderComponent> LeftHint;
+
+	UPROPERTY(VisibleAnywhere, Category = "MedXR")
+	TObjectPtr<UTextRenderComponent> RightHint;
 
 	UPROPERTY(VisibleAnywhere, Category = "MedXR|Wrist")
 	TObjectPtr<USceneComponent> WristMenu;
@@ -156,5 +190,8 @@ private:
 	float StandingOriginZ = 0.f;
 
 	TUniquePtr<IMedXRInputSource> ControllerSource;
+	/** Typed view of ControllerSource, for reading the menu buttons. */
+	FMedXRControllerInputSource* ControllerInput = nullptr;
+	bool bMenuKeyDown = false;
 	TUniquePtr<IMedXRInputSource> HandSource;
 };

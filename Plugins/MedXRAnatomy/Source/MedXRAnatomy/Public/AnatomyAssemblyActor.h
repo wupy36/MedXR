@@ -43,6 +43,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MedXR|Anatomy")
 	TObjectPtr<UAnatomyAssemblyDefinition> Definition;
 
+	/** Placement forgiveness: each part snaps when within at least this distance of its target (per-part values can be looser). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Anatomy", meta = (Units = "mm", ClampMin = "0"))
+	float MinSnapPosToleranceMm = 30.f;
+
+	/** Placement forgiveness for rotation (per-part values can be looser). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Anatomy", meta = (Units = "deg", ClampMin = "0", ClampMax = "180"))
+	float MinSnapRotToleranceDeg = 35.f;
+
 	/** Where loose parts are scattered, relative to the assembly root. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Anatomy")
 	FVector TrayOffset = FVector(0.0, 45.0, -5.0);

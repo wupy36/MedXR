@@ -33,9 +33,59 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Interaction", meta = (ClampMin = "0", ClampMax = "1"))
 	float SelectReleaseThreshold = 0.4f;
 
-	/** When true, a tracked hand wins over a controller for that side each frame. */
+	/**
+	 * Controllers: the trigger alone grabs objects and presses UI; the grip (side) button does nothing on its own.
+	 * Holding grip as well while grabbing still enters precision mode. Hand tracking is unaffected (pinch or fist).
+	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
-	bool bPreferHandTracking = true;
+	bool bTriggerOnlyGrab = true;
+
+	/** Live input readout (source, trigger, grip, what the ray is on) above each hand, for on-device debugging. */
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
+	bool bShowInputDebug = false;
+
+	/** Show a short "Trigger" hint on each controller until that hand first uses the trigger. */
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
+	bool bShowControllerHints = true;
+
+	/**
+	 * Controllers: when nothing is within reach, the trigger grabs the interactable the aim ray points at.
+	 * Grabbables are pulled to the hand; dials and other fixed interactables are worked from a distance.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
+	bool bRayGrab = true;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction", meta = (ClampMin = "10", Units = "cm"))
+	float RayGrabMaxDistanceCm = 300.f;
+
+	/** While holding with a controller, thumbstick forward/back pushes the object out along the ray or pulls it in. */
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction", meta = (ClampMin = "0", Units = "CentimetersPerSecond"))
+	float HoldPushSpeedCmPerSec = 80.f;
+
+	/** Length of the controller ray when it points at nothing (0 hides it until it hits a panel or object). */
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction", meta = (ClampMin = "0", Units = "cm"))
+	float PointerIdleLengthCm = 50.f;
+
+	/** The wrist Menu/Guides buttons. Off: the X or Y controller button opens the menu (Guides lives there too). */
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
+	bool bShowWristMenu = false;
+
+	/**
+	 * Controller model offset from the OpenXR grip pose. Meta's meshes are authored for its legacy OVR pose,
+	 * which is pitched relative to the OpenXR grip.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
+	FRotator ControllerModelRotation = FRotator(-90.f, 0.f, 0.f);
+
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction", meta = (Units = "cm"))
+	FVector ControllerModelOffset = FVector::ZeroVector;
+
+	/**
+	 * When true, a tracked hand wins over a controller for that side each frame. Keep false on Quest: the runtime
+	 * also reports hand joints generated from a held controller, which would hide the trigger.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
+	bool bPreferHandTracking = false;
 
 	// ---- Precision mode ----
 	UPROPERTY(Config, EditAnywhere, Category = "Precision", meta = (ClampMin = "0.05", ClampMax = "1"))
@@ -123,4 +173,8 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Input")
 	TSoftObjectPtr<UInputAction> GripRightAction;
+
+	/** X/Y menu button. OpenXR delivers engine-bound buttons only as action values, never as key events. */
+	UPROPERTY(Config, EditAnywhere, Category = "Input")
+	TSoftObjectPtr<UInputAction> MenuAction;
 };

@@ -42,6 +42,33 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Vent")
 	TObjectPtr<UVentScenarioDefinition> Scenario;
 
+	/**
+	 * Socket on the housing mesh at the centre of its display, X pointing out of the screen. When the mesh has it, the live
+	 * ventilator screen is mounted there (replacing the printed screen image) instead of floating behind the device.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|UI")
+	FName ScreenSocketName = TEXT("Screen");
+
+	/** Box the mounted live UI is fitted into (keeps its aspect; refitted as alarms change its height). Defaults: Hamilton G5 display (57.9 x 34.9-37.8 cm) with a margin. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|UI", meta = (Units = "cm", ClampMin = "5"))
+	float MountedScreenWidthCm = 56.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|UI", meta = (Units = "cm", ClampMin = "5"))
+	float MountedScreenHeightCm = 34.f;
+
+	/** Push-button colours (Power, Start/Stop, Mode, Scenario). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Controls")
+	FLinearColor PowerColor = FLinearColor(0.85f, 0.08f, 0.06f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Controls")
+	FLinearColor StartStopColor = FLinearColor(0.05f, 0.7f, 0.15f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Controls")
+	FLinearColor ModeColor = FLinearColor(0.05f, 0.35f, 0.9f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Controls")
+	FLinearColor ScenarioColor = FLinearColor(0.95f, 0.6f, 0.05f);
+
 	UFUNCTION(BlueprintPure, Category = "MedXR|Vent")
 	UVentilatorController* GetController() const { return Controller; }
 
@@ -69,6 +96,10 @@ private:
 	void ConfigureDials();
 	void ConfigurePrimaryDial();
 	void RefreshLabels();
+	void TintButtons();
+	void MountScreen();
+	void FitMountedScreen();
+	FTimerHandle ScreenFitTimer;
 	void ShowOnPanel(UMedXRPanelComponent* Panel, class UMedXRViewModel* ViewModel);
 
 	UPROPERTY(VisibleAnywhere, Category = "MedXR") TObjectPtr<USceneComponent> Root;

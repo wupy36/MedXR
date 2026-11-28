@@ -179,4 +179,42 @@ namespace AnatomyLayout
 		const FBox Placed = MeshBox.TransformBy(FTransform(PartLocal.GetRotation(), FVector::ZeroVector, PartLocal.GetScale3D()));
 		return SurfaceZ - Placed.Min.Z;
 	}
+
+	/** The tray is the engine cube (100 cm) scaled 0.4: 40 x 40 cm. */
+	constexpr double TrayHalfSizeCm = 20.0;
+
+	/** Footprint (X, Y size) of a mesh under a rotation and scale, assembly-local cm. */
+	inline FVector2D FootprintXY(const FBox& MeshBox, const FQuat& LocalRot, const FVector& Scale)
+	{
+		if (!MeshBox.IsValid)
+		{
+			return FVector2D::ZeroVector;
+		}
+		const FVector Size = MeshBox.TransformBy(FTransform(LocalRot, FVector::ZeroVector, Scale)).GetSize();
+		return FVector2D(Size.X, Size.Y);
+	}
+
+	/**
+	 * Extra yaw (0 or 90 deg) so a loose part lies across the table (local X) rather than along it (local Y), where
+	 * the assembled skeleton runs. Keeps long bones (femur, spine) from reaching off the tray into the assembly.
+	 */
+	inline double TrayAlignYawDeg(const FBox& MeshBox, const FQuat& LocalRot, const FVector& Scale)
+	{
+		const double AsIs = FootprintXY(MeshBox, LocalRot, Scale).Y;
+		const double Turned = FootprintXY(MeshBox, FQuat(FVector::UpVector, UE_HALF_PI) * LocalRot, Scale).Y;
+		return Turned < AsIs - UE_KINDA_SMALL_NUMBER ? 90.0 : 0.0;
+	}
+
+	/** Random scatter yaw limit: parts longer than the tray get only a small wobble, so they stay aligned. */
+	inline double ScatterYawLimitDeg(const FVector2D& Footprint, double MaxYawDeg)
+	{
+		return Footprint.GetMax() > 2.0 * TrayHalfSizeCm ? FMath::Min(MaxYawDeg, 8.0) : MaxYawDeg;
+	}
+
+	/** Clamp a scatter offset along Y so the part stays within the tray's width where it can. */
+	inline double ClampScatterY(double OffsetY, double FootprintY)
+	{
+		const double Room = FMath::Max(0.0, TrayHalfSizeCm - 0.5 * FootprintY);
+		return FMath::Clamp(OffsetY, -Room, Room);
+	}
 }

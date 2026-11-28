@@ -21,6 +21,13 @@ struct MEDXRCORE_API FMedXRHandState
 	UPROPERTY(BlueprintReadOnly, Category = "MedXR")
 	FVector PokeTip = FVector::ZeroVector;
 
+	/** Aim (pointing) pose, world space. Valid only when bHasAim; the UI ray follows it. */
+	UPROPERTY(BlueprintReadOnly, Category = "MedXR")
+	FTransform AimPose = FTransform::Identity;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MedXR")
+	bool bHasAim = false;
+
 	/** Trigger or pinch, 0..1. */
 	UPROPERTY(BlueprintReadOnly, Category = "MedXR")
 	float Select = 0.f;
@@ -28,6 +35,10 @@ struct MEDXRCORE_API FMedXRHandState
 	/** Grip button or fist curl, 0..1. */
 	UPROPERTY(BlueprintReadOnly, Category = "MedXR")
 	float Grip = 0.f;
+
+	/** Thumbstick forward (+1) / back (-1). Controllers only; 0 for hand tracking. */
+	UPROPERTY(BlueprintReadOnly, Category = "MedXR")
+	float ThumbstickY = 0.f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MedXR")
 	bool bTracked = false;

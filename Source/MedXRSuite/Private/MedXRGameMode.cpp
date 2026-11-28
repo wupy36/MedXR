@@ -9,6 +9,8 @@
 #include "GameFramework/PlayerController.h"
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
+#include "StereoRendering.h"
+#include "TimerManager.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "InputCoreTypes.h"
 #include "Interaction/MedXRPawn.h"
@@ -73,18 +75,31 @@ void AMedXRGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
-	{
-		if (AMedXRPawn* Pawn = Cast<AMedXRPawn>(PC->GetPawn()))
-		{
-			Pawn->OnReturnToHubRequested.AddDynamic(this, &AMedXRGameMode::HandleReturnToHub);
-			Pawn->OnMenuRequested.AddDynamic(this, &AMedXRGameMode::TogglePause);
-		}
+	// At BeginPlay an installed OpenXR runtime can still report an enabled HMD in desktop PIE; decide a tick later.
+	GetWorldTimerManager().SetTimerForNextTick(this, &AMedXRGameMode::SetUpLocalPlayer);
+}
 
-		if (!IsHMDEnabled())
-		{
-			ConfigureDesktopInput(*PC);
-		}
+void AMedXRGameMode::SetUpLocalPlayer()
+{
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	if (!PC)
+	{
+		UE_LOG(LogMedXRGame, Warning, TEXT("No local player controller; skipping input setup."));
+		return;
+	}
+	if (AMedXRPawn* Pawn = Cast<AMedXRPawn>(PC->GetPawn()))
+	{
+		Pawn->OnReturnToHubRequested.AddUniqueDynamic(this, &AMedXRGameMode::HandleReturnToHub);
+		Pawn->OnMenuRequested.AddUniqueDynamic(this, &AMedXRGameMode::TogglePause);
+	}
+
+	// VR only when the headset is enabled and actually rendering in stereo (VR Preview or a device build).
+	const bool bStereo = GEngine && GEngine->StereoRenderingDevice.IsValid() && GEngine->StereoRenderingDevice->IsStereoEnabled();
+	const bool bVR = IsHMDEnabled() && bStereo;
+	UE_LOG(LogMedXRGame, Log, TEXT("Input mode: %s (HMD enabled %d, stereo %d)."), bVR ? TEXT("VR") : TEXT("desktop"), IsHMDEnabled(), bStereo);
+	if (!bVR)
+	{
+		ConfigureDesktopInput(*PC);
 	}
 }
 

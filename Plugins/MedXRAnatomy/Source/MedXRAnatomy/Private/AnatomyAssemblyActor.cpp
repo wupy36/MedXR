@@ -51,6 +51,7 @@ AAnatomyAssemblyActor::AAnatomyAssemblyActor()
 	Tray->SetAbsolute(false, false, true); // tray does not grow when the model is scaled
 
 	Handle = CreateDefaultSubobject<UMedXRGrabbableComponent>(TEXT("Handle"));
+	Handle->bPullOnRayGrab = false; // ray-grabbing the base moves the whole model from where it is
 	Handle->bAllowTwoHand = true;
 	Handle->Priority = 0;
 
@@ -180,8 +181,8 @@ void AAnatomyAssemblyActor::BuildParts()
 		UMedXRSnapTargetComponent* Target = NewObject<UMedXRSnapTargetComponent>(this, *FString::Printf(TEXT("Target_%d"), i));
 		Target->SetupAttachment(AssemblyRoot);
 		Target->SetRelativeTransform(Def.TargetRelative);
-		Target->PosToleranceMm = Def.PosToleranceMm;
-		Target->RotToleranceDeg = Def.RotToleranceDeg;
+		Target->PosToleranceMm = FMath::Max(Def.PosToleranceMm, MinSnapPosToleranceMm);
+		Target->RotToleranceDeg = FMath::Max(Def.RotToleranceDeg, MinSnapRotToleranceDeg);
 		Target->RegisterComponent();
 		Targets.Add(Target);
 
@@ -203,13 +204,22 @@ void AAnatomyAssemblyActor::BuildParts()
 
 		// Scatter on the tray with a modest random yaw.
 		const FVector2D Disc = FVector2D(Rng.FRandRange(-1.f, 1.f), Rng.FRandRange(-1.f, 1.f)).GetSafeNormal() * Rng.FRandRange(0.2f, 1.f) * ScatterRadiusCm;
-		const FQuat Yaw(FVector::UpVector, FMath::DegreesToRadians(Rng.FRandRange(-Settings->ScatterMaxYawDeg, Settings->ScatterMaxYawDeg)));
-		const FQuat WorldRot = Yaw * RootWorld.GetRotation() * Def.TargetRelative.GetRotation();
+		// Long parts are turned to lie across the table (away from the assembly) and only wobble a little.
+		const FBox MeshBox = Def.Mesh->GetBoundingBox();
+		const FVector PartScale = Def.TargetRelative.GetScale3D();
+		const FQuat TargetRot = Def.TargetRelative.GetRotation();
+		const double AlignDeg = AnatomyLayout::TrayAlignYawDeg(MeshBox, TargetRot, PartScale);
+		const FQuat Aligned = FQuat(FVector::UpVector, FMath::DegreesToRadians(AlignDeg)) * TargetRot;
+		const double MaxYaw = AnatomyLayout::ScatterYawLimitDeg(AnatomyLayout::FootprintXY(MeshBox, Aligned, PartScale), Settings->ScatterMaxYawDeg);
+		const FQuat Yaw(FVector::UpVector, FMath::DegreesToRadians(Rng.FRandRange(-MaxYaw, MaxYaw)));
+		const FQuat LocalRot = Yaw * Aligned;
+		const FQuat WorldRot = RootWorld.GetRotation() * LocalRot;
 
 		// Rest the part on the tray: its lowest point (rotated, scaled bounds in assembly-local cm) on the tray top.
-		const FTransform PartLocal(RootWorld.GetRotation().Inverse() * WorldRot, FVector::ZeroVector, Def.TargetRelative.GetScale3D());
-		const double PivotZ = AnatomyLayout::RestingPivotZ(Def.Mesh->GetBoundingBox(), PartLocal, AnatomyLayout::TrayTopZ(TrayOffset));
-		const FVector TrayLocal(TrayOffset.X + Disc.X, TrayOffset.Y + Disc.Y, PivotZ);
+		const FTransform PartLocal(LocalRot, FVector::ZeroVector, PartScale);
+		const double PivotZ = AnatomyLayout::RestingPivotZ(MeshBox, PartLocal, AnatomyLayout::TrayTopZ(TrayOffset));
+		const double FootY = AnatomyLayout::FootprintXY(MeshBox, LocalRot, PartScale).Y;
+		const FVector TrayLocal(TrayOffset.X + Disc.X, TrayOffset.Y + AnatomyLayout::ClampScatterY(Disc.Y, FootY), PivotZ);
 
 		// Parts carry the target's scale so they match their ghost (snap commits at relative scale 1 under the target).
 		const FTransform SpawnTM(WorldRot, RootWorld.TransformPosition(TrayLocal), RootWorld.GetScale3D() * Def.TargetRelative.GetScale3D());

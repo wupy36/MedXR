@@ -15,6 +15,7 @@
 #include "InputMappingContext.h"
 #include "Interaction/MedXRInteractorComponent.h"
 #include "Interaction/MedXRPokeButtonComponent.h"
+#include "MotionControllerComponent.h"
 #include "MedXRCore.h"
 #include "MedXRSettings.h"
 #include "Telemetry/MedXRSessionLogger.h"
@@ -22,7 +23,8 @@
 
 AMedXRPawn::AMedXRPawn()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true; // X/Y menu button and the optional input debug readout
+	PrimaryActorTick.bTickEvenWhenPaused = true;
 	AutoPossessPlayer = EAutoReceiveInput::Player0;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -52,6 +54,41 @@ AMedXRPawn::AMedXRPawn()
 	};
 	MakeHand(TEXT("LeftInteractor"), TEXT("LeftVisual"), EControllerHand::Left, LeftInteractor, LeftVisual);
 	MakeHand(TEXT("RightInteractor"), TEXT("RightVisual"), EControllerHand::Right, RightInteractor, RightVisual);
+
+	// Quest 3 (Touch Plus) controller models from the Meta XR plugin, authored at the OpenXR grip pose.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> LeftTouch(TEXT("/OculusXR/Meshes/LeftMetaQuestTouchPlus.LeftMetaQuestTouchPlus"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RightTouch(TEXT("/OculusXR/Meshes/RightMetaQuestTouchPlus.RightMetaQuestTouchPlus"));
+	// The models ride on motion controller components (grip source) rather than the interactor, so they get the
+	// render-thread late update and sit exactly where Meta's own samples put them.
+	LeftGrip = CreateDefaultSubobject<UMotionControllerComponent>(TEXT("LeftGrip"));
+	LeftGrip->SetupAttachment(VROrigin);
+	LeftGrip->SetTrackingMotionSource(FName(TEXT("LeftGrip")));
+	RightGrip = CreateDefaultSubobject<UMotionControllerComponent>(TEXT("RightGrip"));
+	RightGrip->SetupAttachment(VROrigin);
+	RightGrip->SetTrackingMotionSource(FName(TEXT("RightGrip")));
+
+	auto MakeController = [&](const TCHAR* Name, const TCHAR* HintName, UMedXRInteractorComponent* Parent, UStaticMesh* Mesh,
+		TObjectPtr<UStaticMeshComponent>& OutModel, TObjectPtr<UTextRenderComponent>& OutHint)
+	{
+		OutModel = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		OutModel->SetupAttachment(Parent == LeftInteractor ? static_cast<USceneComponent*>(LeftGrip) : RightGrip);
+		OutModel->SetStaticMesh(Mesh);
+		OutModel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		OutModel->SetCastShadow(false);
+		OutModel->SetVisibility(false);
+
+		OutHint = CreateDefaultSubobject<UTextRenderComponent>(HintName);
+		OutHint->SetupAttachment(Parent);
+		OutHint->SetRelativeLocation(FVector(2, 0, 7));
+		OutHint->SetRelativeRotation(FRotator(0, 180, 0)); // face back towards the learner
+		OutHint->SetHorizontalAlignment(EHTA_Center);
+		OutHint->SetWorldSize(1.2f);
+		OutHint->SetTextRenderColor(FColor::White);
+		OutHint->SetText(NSLOCTEXT("MedXR", "TriggerHint", "Trigger: grab / press"));
+		OutHint->SetVisibility(false);
+	};
+	MakeController(TEXT("LeftController"), TEXT("LeftHint"), LeftInteractor, LeftTouch.Object, LeftController, LeftHint);
+	MakeController(TEXT("RightController"), TEXT("RightHint"), RightInteractor, RightTouch.Object, RightController, RightHint);
 
 	// World-space UI: one ray per hand. The interactor drives press/release and haptics.
 	auto MakePointer = [&](const TCHAR* Name, const TCHAR* RayName, int32 PointerIndex, UMedXRInteractorComponent* Parent,
@@ -143,6 +180,25 @@ void AMedXRPawn::BeginPlay()
 	LeftInteractor->SetWidgetPointer(LeftPointer, LeftRay);
 	RightInteractor->SetWidgetPointer(RightPointer, RightRay);
 
+	for (UStaticMeshComponent* Model : { LeftController.Get(), RightController.Get() })
+	{
+		Model->SetRelativeLocationAndRotation(Settings->ControllerModelOffset, Settings->ControllerModelRotation);
+	}
+
+	// Wrist buttons off: the X/Y controller button opens the menu instead (the Guides toggle lives in the menu too).
+	if (!Settings->bShowWristMenu)
+	{
+		WristMenu->SetVisibility(false, /*bPropagateToChildren*/ true);
+		MenuButton->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		ToggleButton->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	for (UMedXRInteractorComponent* Interactor : { LeftInteractor.Get(), RightInteractor.Get() })
+	{
+		Interactor->OnInputSourceChanged.AddDynamic(this, &AMedXRPawn::HandleInputSourceChanged);
+		Interactor->OnGrabPressed.AddUObject(this, &AMedXRPawn::HandleGrabPressed);
+		RefreshHandVisuals(Interactor);
+	}
+
 	StandingOriginZ = VROrigin->GetRelativeLocation().Z;
 	if (UMedXRTrainingSubsystem* Training = UMedXRTrainingSubsystem::Get(this))
 	{
@@ -208,6 +264,7 @@ void AMedXRPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	LeftInteractor->SetInputSources(nullptr, nullptr);
 	RightInteractor->SetInputSources(nullptr, nullptr);
+	ControllerInput = nullptr;
 	ControllerSource.Reset();
 	HandSource.Reset();
 	Super::EndPlay(EndPlayReason);
@@ -239,6 +296,7 @@ void AMedXRPawn::CreateInputSources()
 	Bindings.SelectRight = Load(Settings->SelectRightAction);
 	Bindings.GripLeft    = Load(Settings->GripLeftAction);
 	Bindings.GripRight   = Load(Settings->GripRightAction);
+	Bindings.Menu        = Load(Settings->MenuAction);
 
 	if (UInputMappingContext* IMC = Settings->HandsMappingContext.IsNull() ? nullptr : Settings->HandsMappingContext.LoadSynchronous())
 	{
@@ -259,7 +317,9 @@ void AMedXRPawn::CreateInputSources()
 		UE_LOG(LogMedXRCore, Warning, TEXT("MedXR: Enhanced Input assets not found; using raw OpenXR key fallback. Run Content/Python/medxr_bootstrap.py once in the editor."));
 	}
 
-	ControllerSource = MakeUnique<FMedXRControllerInputSource>(PC, Bindings);
+	TUniquePtr<FMedXRControllerInputSource> NewControllerSource = MakeUnique<FMedXRControllerInputSource>(PC, Bindings);
+	ControllerInput = NewControllerSource.Get();
+	ControllerSource = MoveTemp(NewControllerSource);
 	HandSource = MakeUnique<FMedXRHandTrackingInputSource>(PC);
 
 	LeftInteractor->SetInputSources(ControllerSource.Get(), HandSource.Get());
@@ -269,6 +329,62 @@ void AMedXRPawn::CreateInputSources()
 UMedXRInteractorComponent* AMedXRPawn::GetInteractor(EControllerHand Hand) const
 {
 	return Hand == EControllerHand::Left ? LeftInteractor.Get() : RightInteractor.Get();
+}
+
+void AMedXRPawn::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	// X or Y (left controller) toggles the menu. Ticks while paused, so the same button closes it.
+	if (ControllerInput)
+	{
+		const bool bDown = ControllerInput->ReadMenu() > 0.5f;
+		if (bDown && !bMenuKeyDown)
+		{
+			UE_LOG(LogMedXRCore, Log, TEXT("Menu button (X/Y) pressed."));
+			OnMenuRequested.Broadcast();
+		}
+		bMenuKeyDown = bDown;
+	}
+
+	if (!GetDefault<UMedXRSettings>()->bShowInputDebug)
+	{
+		return;
+	}
+	// Debug readout replaces the hint text and stays visible on both hands.
+	LeftHint->SetText(FText::FromString(LeftInteractor->GetDebugString()));
+	RightHint->SetText(FText::FromString(RightInteractor->GetDebugString()));
+	LeftHint->SetVisibility(true);
+	RightHint->SetVisibility(true);
+}
+
+void AMedXRPawn::HandleInputSourceChanged(UMedXRInteractorComponent* Interactor, FName NewSource)
+{
+	RefreshHandVisuals(Interactor);
+}
+
+void AMedXRPawn::HandleGrabPressed(UMedXRInteractorComponent* Interactor)
+{
+	if (!Interactor->IsUsingController())
+	{
+		return;
+	}
+	(Interactor == LeftInteractor ? bLeftHintDone : bRightHintDone) = true;
+	RefreshHandVisuals(Interactor);
+}
+
+void AMedXRPawn::RefreshHandVisuals(UMedXRInteractorComponent* Interactor)
+{
+	const bool bLeft = Interactor == LeftInteractor;
+	UStaticMeshComponent* Model = bLeft ? LeftController.Get() : RightController.Get();
+	UStaticMeshComponent* Sphere = bLeft ? LeftVisual.Get() : RightVisual.Get();
+	UTextRenderComponent* Hint = bLeft ? LeftHint.Get() : RightHint.Get();
+	const bool bController = Interactor->IsUsingController() && Model->GetStaticMesh() != nullptr;
+	const bool bHintDone = bLeft ? bLeftHintDone : bRightHintDone;
+
+	Model->SetVisibility(bController);
+	Sphere->SetVisibility(!bController);
+	Hint->SetVisibility(bController && !bHintDone && GetDefault<UMedXRSettings>()->bShowControllerHints);
 }
 
 void AMedXRPawn::HandleMenuPressed(UMedXRPokeButtonComponent* Button)

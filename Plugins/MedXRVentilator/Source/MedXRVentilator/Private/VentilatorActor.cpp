@@ -3,11 +3,14 @@
 #include "CableComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "TimerManager.h"
 #include "Interaction/MedXRDialComponent.h"
 #include "Interaction/MedXRGrabbableComponent.h"
 #include "Interaction/MedXRPokeButtonComponent.h"
 #include "Interaction/MedXRSnapTargetComponent.h"
 #include "MedXRVentSettings.h"
+#include "MedXRVentilator.h"
 #include "UI/VentGuideViewModel.h"
 #include "UI/VentScreen.h"
 #include "UI/VentScreenViewModel.h"
@@ -166,6 +169,9 @@ void AVentilatorActor::BeginPlay()
 	ScreenViewModel = NewObject<UVentScreenViewModel>(this);
 	ScreenViewModel->InitializeViewModel(this);
 	ScreenViewModel->SetController(Controller);
+	MountScreen();
+	ScreenPanel->SetRedrawHzOverride(GetDefault<UMedXRVentSettings>()->ScreenRedrawHz);
+	GuidePanel->SetRedrawHzOverride(10.f); // mostly static step card; 10 Hz keeps button hover responsive
 	ShowOnPanel(ScreenPanel, ScreenViewModel);
 
 	GuideViewModel = NewObject<UVentGuideViewModel>(this);
@@ -176,6 +182,7 @@ void AVentilatorActor::BeginPlay()
 	ShowOnPanel(GuidePanel, GuideViewModel);
 
 	ConfigureDials();
+	TintButtons();
 
 	PrimaryDial->OnValueChanged.AddDynamic(this, &AVentilatorActor::HandlePrimaryDial);
 	PEEPDial->OnValueChanged.AddDynamic(this, &AVentilatorActor::HandlePEEPDial);
@@ -194,6 +201,7 @@ void AVentilatorActor::BeginPlay()
 
 void AVentilatorActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(ScreenFitTimer);
 	ShowOnPanel(ScreenPanel, nullptr);
 	ShowOnPanel(GuidePanel, nullptr);
 	if (ScreenViewModel)
@@ -333,4 +341,53 @@ void AVentilatorActor::HandleConnectorSnap(UMedXRGrabbableComponent* Grabbable, 
 void AVentilatorActor::HandleConnectorUnsnap(UMedXRGrabbableComponent* Grabbable)
 {
 	Controller->SetCircuitConnected(false);
+}
+
+void AVentilatorActor::TintButtons()
+{
+	// Engine basic-shape material: a single "Color" parameter. Each button gets its own instance.
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	if (!Base)
+	{
+		return;
+	}
+	const TPair<UMedXRPokeButtonComponent*, FLinearColor> Buttons[] = {
+		{ PowerButton, PowerColor }, { StartStopButton, StartStopColor }, { ModeButton, ModeColor }, { ScenarioButton, ScenarioColor } };
+	for (const TPair<UMedXRPokeButtonComponent*, FLinearColor>& B : Buttons)
+	{
+		if (B.Key)
+		{
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Base, this);
+			MID->SetVectorParameterValue(TEXT("Color"), B.Value);
+			B.Key->SetMaterial(0, MID);
+		}
+	}
+}
+
+void AVentilatorActor::MountScreen()
+{
+	if (ScreenSocketName.IsNone() || !Housing->DoesSocketExist(ScreenSocketName))
+	{
+		return; // placeholder housing: keep the floating screen
+	}
+	ScreenPanel->AttachToComponent(Housing, FAttachmentTransformRules::SnapToTargetNotIncludingScale, ScreenSocketName);
+	ScreenPanel->SetPivot(FVector2D(0.5f, 0.5f));
+	ScreenPanel->SetRelativeLocation(FVector(0.3f, 0.f, 0.f)); // just proud of the glass, so it never z-fights the printed image
+	ScreenPanel->SetRelativeRotation(FRotator::ZeroRotator);
+	FitMountedScreen();
+	// The screen draws at its desired size, which grows when alarms appear: keep it inside the display. (World timer: pauses with the game, which is fine for a layout refit.)
+	GetWorldTimerManager().SetTimer(ScreenFitTimer, this, &AVentilatorActor::FitMountedScreen, 0.5f, true);
+	UE_LOG(LogMedXRVent, Log, TEXT("%s: ventilator screen mounted on socket %s (%.0f x %.0f cm box)."), *GetName(), *ScreenSocketName.ToString(), MountedScreenWidthCm, MountedScreenHeightCm);
+}
+
+void AVentilatorActor::FitMountedScreen()
+{
+	const FVector2D Draw = ScreenPanel->GetCurrentDrawSize(); // the desired size actually drawn
+	const float WidthPx = Draw.X > 0 ? static_cast<float>(Draw.X) : UVentScreen::WidthPx;
+	const float HeightPx = Draw.Y > 0 ? static_cast<float>(Draw.Y) : UVentScreen::WidthPx;
+	const float CmPerPx = FMath::Min(MountedScreenWidthCm / WidthPx, MountedScreenHeightCm / HeightPx);
+	if (!FMath::IsNearlyEqual(static_cast<float>(ScreenPanel->GetComponentScale().X), CmPerPx, 1e-4f))
+	{
+		ScreenPanel->SetWorldScale3D(FVector(CmPerPx));
+	}
 }

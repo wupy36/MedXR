@@ -1,0 +1,79 @@
+{
+  "units": "cm",
+  "name": "Skeleton - Axial",
+  "attribution": "skeleton_A_pose.fbx - source and licence to be filled in",
+  "parts": [
+    {
+      "file": "01_Pelvis.glb",
+      "label": "Pelvis",
+      "target_cm": [
+        0.0,
+        3.6604,
+        11.2645
+      ],
+      "triangles": 10080,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "02_Thoracolumbar_spine.glb",
+      "label": "Thoracolumbar spine",
+      "target_cm": [
+        0.0,
+        -29.0488,
+        8.9765
+      ],
+      "triangles": 25992,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "03_Rib_cage.glb",
+      "label": "Rib cage",
+      "target_cm": [
+        0.0,
+        -36.9199,
+        14.672
+      ],
+      "triangles": 16654,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "04_Cervical_spine.glb",
+      "label": "Cervical spine",
+      "target_cm": [
+        0.0,
+        -60.1532,
+        10.0908
+      ],
+      "triangles": 7817,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "05_Skull.glb",
+      "label": "Skull",
+      "target_cm": [
+        0.0,
+        -71.6595,
+        15.8684
+      ],
+      "triangles": 10208,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "06_Mandible.glb",
+      "label": "Mandible",
+      "target_cm": [
+        0.0,
+        -62.7505,
+        20.7493
+      ],
+      "triangles": 3678,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    }
+  ]
+}

@@ -224,7 +224,7 @@ void UVentScreenViewModel::RefreshStatus()
 		return;
 	}
 	const FText Mode = C->IsModePending()
-		? FText::Format(LOCTEXT("ModeChange", "{0} → {1}"), VentScreenText::Mode(C->IsPressureControl()), VentScreenText::Mode(C->GetPendingPressureControl()))
+		? FText::Format(LOCTEXT("ModeChange", "{0} -> {1}"), VentScreenText::Mode(C->IsPressureControl()), VentScreenText::Mode(C->GetPendingPressureControl()))
 		: VentScreenText::Mode(C->IsPressureControl());
 	SetStatus(FText::Format(LOCTEXT("StatusFmt", "{0} · {1}"), VentScreenText::State(C->GetState()), Mode));
 	SetbHasPending(C->HasPending());

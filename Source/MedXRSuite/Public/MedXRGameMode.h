@@ -74,6 +74,9 @@ private:
 	/** No HMD (desktop testing): visible mouse cursor and GameAndUI input; Escape and M toggle the pause menu. */
 	void ConfigureDesktopInput(APlayerController& PC);
 
+	/** Binds the pawn delegates and picks VR or desktop input. Runs one tick after BeginPlay, once PIE has set up the player and the XR state. */
+	void SetUpLocalPlayer();
+
 	/** Desktop only: CommonUI input config for the open (UI only, free cursor) or closed (game and UI) pause menu. */
 	void ApplyDesktopInputConfig(bool bMenuOpen) const;
 

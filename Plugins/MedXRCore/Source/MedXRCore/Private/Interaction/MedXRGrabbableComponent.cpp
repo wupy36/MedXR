@@ -12,6 +12,8 @@
 UMedXRGrabbableComponent::UMedXRGrabbableComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+	// Plain actor components start inactive; CanSelect checks IsActive() so a grabbable can be switched off at runtime.
+	bAutoActivate = true;
 }
 
 void UMedXRGrabbableComponent::OnRegister()
@@ -70,6 +72,37 @@ bool UMedXRGrabbableComponent::CanSelect(const UMedXRInteractorComponent* Intera
 void UMedXRGrabbableComponent::CacheGrabOffset(const UMedXRInteractorComponent* Interactor)
 {
 	GrabOffset = UpdatedPrimitive->GetComponentTransform().GetRelativeTransform(Interactor->GetHandPose());
+}
+
+void UMedXRGrabbableComponent::PullToHand(const UMedXRInteractorComponent* Interactor)
+{
+	if (!UpdatedPrimitive || Holders.Num() != 1 || Holders[0].Get() != Interactor)
+	{
+		return;
+	}
+	const FVector Delta = Interactor->GetHandPose().GetLocation() - UpdatedPrimitive->Bounds.Origin;
+	UpdatedPrimitive->SetWorldLocation(UpdatedPrimitive->GetComponentLocation() + Delta, false, nullptr, ETeleportType::TeleportPhysics);
+	CacheGrabOffset(Interactor);
+}
+
+void UMedXRGrabbableComponent::AdjustHoldDistance(const UMedXRInteractorComponent* Interactor, const FVector& WorldDelta, float MinCm, float MaxCm)
+{
+	if (!UpdatedPrimitive || Holders.Num() != 1 || Holders[0].Get() != Interactor || bPrecisionActive)
+	{
+		return;
+	}
+	const FTransform Hand = Interactor->GetHandPose();
+	const FVector Current = UpdatedPrimitive->Bounds.Origin;
+	const FVector Wanted = Current + WorldDelta;
+	const double NewDist = FVector::Dist(Wanted, Hand.GetLocation());
+	const double OldDist = FVector::Dist(Current, Hand.GetLocation());
+	// Allow any move that heads back inside the range, so an object already outside it is not stuck.
+	if ((NewDist > MaxCm && NewDist > OldDist) || (NewDist < MinCm && NewDist < OldDist))
+	{
+		return;
+	}
+	// GrabOffset is the object in hand space (object = GrabOffset * Hand), so its translation moves in hand-local axes.
+	GrabOffset.AddToTranslation(Hand.InverseTransformVectorNoScale(WorldDelta));
 }
 
 void UMedXRGrabbableComponent::OnSelect(UMedXRInteractorComponent* Interactor)

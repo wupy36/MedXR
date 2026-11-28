@@ -255,4 +255,28 @@ bool FAnatomyLayoutTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnatomyTrayAlignTest, "MedXR.Anatomy.Layout.LongPartsLieAcrossTable",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FAnatomyTrayAlignTest::RunTest(const FString&)
+{
+	using namespace AnatomyLayout;
+	const FBox AlongY(FVector(-2.0, -27.0, -2.0), FVector(2.0, 27.0, 2.0)); // a 54 cm "spine" lying along the table
+	const FBox AlongX(FVector(-27.0, -2.0, -2.0), FVector(27.0, 2.0, 2.0));
+	const FBox Round(FVector(-3.0), FVector(3.0));
+	TestEqual(TEXT("part along Y is turned 90"), TrayAlignYawDeg(AlongY, FQuat::Identity, FVector::OneVector), 90.0, 1e-6);
+	TestEqual(TEXT("part already across stays"), TrayAlignYawDeg(AlongX, FQuat::Identity, FVector::OneVector), 0.0, 1e-6);
+	TestEqual(TEXT("round part stays"), TrayAlignYawDeg(Round, FQuat::Identity, FVector::OneVector), 0.0, 1e-6);
+
+	const FQuat Turned(FVector::UpVector, UE_HALF_PI);
+	TestTrue(TEXT("turned footprint is narrow in Y"), FootprintXY(AlongY, Turned, FVector::OneVector).Y < 5.0);
+
+	TestEqual(TEXT("long part: small wobble only"), ScatterYawLimitDeg(FVector2D(54.0, 4.0), 40.0), 8.0, 1e-6);
+	TestEqual(TEXT("small part: full scatter yaw"), ScatterYawLimitDeg(FVector2D(10.0, 6.0), 40.0), 40.0, 1e-6);
+
+	TestEqual(TEXT("narrow part keeps its offset"), ClampScatterY(10.0, 4.0), 10.0, 1e-6);
+	TestEqual(TEXT("wide part is pulled in to stay on the tray"), ClampScatterY(10.0, 30.0), 5.0, 1e-6);
+	TestEqual(TEXT("wider than the tray: centred"), ClampScatterY(-8.0, 50.0), 0.0, 1e-6);
+	return true;
+}
+
 #endif

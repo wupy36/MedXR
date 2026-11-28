@@ -1,0 +1,79 @@
+{
+  "units": "cm",
+  "name": "Skeleton - Lower limb",
+  "attribution": "skeleton_A_pose.fbx - source and licence to be filled in",
+  "parts": [
+    {
+      "file": "01_Pelvis.glb",
+      "label": "Pelvis",
+      "target_cm": [
+        -0.7986,
+        -84.1429,
+        11.2645
+      ],
+      "triangles": 10080,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "02_Femur.glb",
+      "label": "Femur",
+      "target_cm": [
+        8.9246,
+        -57.6653,
+        12.1356
+      ],
+      "triangles": 2162,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "03_Patella.glb",
+      "label": "Patella",
+      "target_cm": [
+        7.0629,
+        -33.297,
+        15.0009
+      ],
+      "triangles": 264,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "04_Tibia_and_fibula.glb",
+      "label": "Tibia and fibula",
+      "target_cm": [
+        7.4537,
+        -11.375,
+        10.5605
+      ],
+      "triangles": 2180,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "05_Foot.glb",
+      "label": "Foot",
+      "target_cm": [
+        8.3994,
+        11.1519,
+        13.1863
+      ],
+      "triangles": 3370,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    },
+    {
+      "file": "06_Toes.glb",
+      "label": "Toes",
+      "target_cm": [
+        8.6673,
+        14.0853,
+        24.2206
+      ],
+      "triangles": 1192,
+      "pos_tolerance_mm": 3.0,
+      "rot_tolerance_deg": 8.0
+    }
+  ]
+}
