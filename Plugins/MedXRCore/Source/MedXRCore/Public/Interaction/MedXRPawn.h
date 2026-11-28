@@ -12,6 +12,7 @@ class UMotionControllerComponent;
 class UMedXRInteractorComponent;
 class UMedXRPokeButtonComponent;
 class UStaticMeshComponent;
+class USkinnedMeshComponent;
 class UTextRenderComponent;
 class UInputMappingContext;
 class UWidgetInteractionComponent;
@@ -112,6 +113,22 @@ private:
 
 	void HandleGrabPressed(UMedXRInteractorComponent* Interactor);
 	void RefreshHandVisuals(UMedXRInteractorComponent* Interactor);
+
+	/**
+	 * Adds Meta's tracked hand mesh (OculusXRHandComponent) to each grip motion controller, if the Meta XR plugin is
+	 * loaded. Found by class path and configured by reflection, so this module does not link a vendor SDK.
+	 */
+	void CreateTrackedHandMeshes();
+
+	/** Places a Meta hand mesh on the tracked hand by fitting its palm bones to the tracked palm joints. */
+	void FitTrackedHandMesh(USkinnedMeshComponent* Mesh, EControllerHand Hand);
+
+	/** Meta hand meshes; null when the plugin is absent. Owned by this actor (instance components). */
+	TWeakObjectPtr<USkinnedMeshComponent> LeftHandMesh;
+	TWeakObjectPtr<USkinnedMeshComponent> RightHandMesh;
+	/** Whether each hand mesh had its runtime skeletal mesh at the last refresh (it loads after the XR session starts). */
+	bool bLeftHandMeshReady = false;
+	bool bRightHandMeshReady = false;
 
 	bool bLeftHintDone = false;
 	bool bRightHintDone = false;

@@ -216,12 +216,12 @@ def module_defs():
         dict(name="DA_Module_Anatomy",
              display_name="Anatomy Assembly",
              description="Rebuild the lumbar spine: place each vertebra on its target.",
-             level=f"{MAPS}/Anatomy", est_minutes=10, step_count=anatomy_part_count(),
+             level=f"{MAPS}/TrainingWard", est_minutes=10, step_count=anatomy_part_count(),
              art=unreal.MedXRModuleArt.ANATOMY, locked=False, sort_order=0),
         dict(name="DA_Module_Ventilator",
              display_name="Ventilator Setup",
              description="Power on, choose a mode, set the parameters and respond to an alarm.",
-             level=f"{MAPS}/Ventilator", est_minutes=15, step_count=6,  # handoff step 7: six guide steps
+             level=f"{MAPS}/TrainingWard", est_minutes=15, step_count=6,  # handoff step 7: six guide steps
              art=unreal.MedXRModuleArt.VENTILATOR, locked=False, sort_order=1),
         dict(name="DA_Module_ComingSoon",
              display_name="More Modules",

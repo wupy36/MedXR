@@ -6,6 +6,7 @@
 
 class UInputAction;
 class UInputMappingContext;
+class UMaterialInterface;
 
 /**
  * Global interaction tunables (Project Settings > Plugins > MedXR Core).
@@ -58,9 +59,17 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Interaction", meta = (ClampMin = "10", Units = "cm"))
 	float RayGrabMaxDistanceCm = 300.f;
 
+	/** Hand tracking: a ray from the shoulder through the index knuckle; pinch presses the push button or UI panel it is on. */
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
+	bool bHandRayButtons = true;
+
 	/** While holding with a controller, thumbstick forward/back pushes the object out along the ray or pulls it in. */
 	UPROPERTY(Config, EditAnywhere, Category = "Interaction", meta = (ClampMin = "0", Units = "CentimetersPerSecond"))
 	float HoldPushSpeedCmPerSec = 80.f;
+
+	/** While holding with a controller, thumbstick left/right turns the object about the vertical axis through its centre. */
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction", meta = (ClampMin = "0", Units = "DegreesPerSecond"))
+	float HoldRotateSpeedDegPerSec = 120.f;
 
 	/** Length of the controller ray when it points at nothing (0 hides it until it hits a panel or object). */
 	UPROPERTY(Config, EditAnywhere, Category = "Interaction", meta = (ClampMin = "0", Units = "cm"))
@@ -86,6 +95,14 @@ public:
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
 	bool bPreferHandTracking = false;
+
+	/** Hand tracking: show Meta's tracked hand mesh (when the Meta XR plugin is present) instead of the placeholder sphere. */
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
+	bool bShowTrackedHandMesh = true;
+
+	/** Material for the tracked hand mesh. Must be flagged "Used with Skeletal Mesh". Empty: the runtime's default material. */
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
+	TSoftObjectPtr<UMaterialInterface> TrackedHandMaterial;
 
 	// ---- Precision mode ----
 	UPROPERTY(Config, EditAnywhere, Category = "Precision", meta = (ClampMin = "0.05", ClampMax = "1"))

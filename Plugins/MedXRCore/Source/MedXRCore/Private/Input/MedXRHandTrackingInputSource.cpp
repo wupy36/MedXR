@@ -1,5 +1,7 @@
 #include "Input/MedXRHandTrackingInputSource.h"
 
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
 #include "HeadMountedDisplayFunctionLibrary.h"
 #include "HeadMountedDisplayTypes.h"
 #include "Input/MedXRHandState.h"
@@ -43,6 +45,26 @@ bool FMedXRHandTrackingInputSource::Poll(EControllerHand Hand, FMedXRHandState& 
 	Out.Grip    = 1.f - FMath::Clamp((CurlCm - 3.f) / 5.f, 0.f, 1.f); // ~3 cm fist, ~8 cm open hand
 	Out.Pose    = FTransform(S.HandKeyRotations[(int32)EHandKeypoint::Palm], (Thumb + Index) * 0.5);
 	Out.PokeTip = Index;
+
+	// Hand ray: shoulder -> index knuckle, smoothed. Needs the head pose from the camera manager.
+	Out.bHasAim = false;
+	const APlayerController* PC = Cast<APlayerController>(Ctx);
+	if (PC && PC->PlayerCameraManager)
+	{
+		const FVector Head = PC->PlayerCameraManager->GetCameraLocation();
+		const FRotator HeadYaw(0.0, PC->PlayerCameraManager->GetCameraRotation().Yaw, 0.0);
+		const float Side = Hand == EControllerHand::Left ? -1.f : 1.f;
+		const FVector Shoulder = Head - FVector::UpVector * ShoulderDropCm + HeadYaw.RotateVector(FVector::RightVector) * (ShoulderWidthCm * Side);
+		const FVector Knuckle = S.HandKeyLocations[(int32)EHandKeypoint::IndexProximal];
+		const FVector Dir = (Knuckle - Shoulder).GetSafeNormal();
+		if (!Dir.IsNearlyZero())
+		{
+			FVector& Smoothed = AimDir[Hand == EControllerHand::Left ? 0 : 1];
+			Smoothed = Smoothed.IsNearlyZero() ? Dir : FMath::Lerp(Smoothed, Dir, AimSmoothing).GetSafeNormal();
+			Out.AimPose = FTransform(Smoothed.Rotation(), Knuckle);
+			Out.bHasAim = true;
+		}
+	}
 	Out.bTracked = true;
 	return true;
 }

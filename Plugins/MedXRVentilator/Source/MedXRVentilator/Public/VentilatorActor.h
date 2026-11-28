@@ -76,6 +76,8 @@ public:
 	UVentGuideViewModel* GetGuideViewModel() const { return GuideViewModel; }
 
 protected:
+	/** Mounts the screen on the display socket here too, so the editor viewport shows it where it will be in play. */
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void PostInitializeComponents() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -97,6 +99,8 @@ private:
 	void ConfigurePrimaryDial();
 	void RefreshLabels();
 	void TintButtons();
+	/** Attaches the screen to ScreenSocketName and fits it; false (screen left floating) when the housing has no such socket. */
+	bool AttachScreenToSocket();
 	void MountScreen();
 	void FitMountedScreen();
 	FTimerHandle ScreenFitTimer;

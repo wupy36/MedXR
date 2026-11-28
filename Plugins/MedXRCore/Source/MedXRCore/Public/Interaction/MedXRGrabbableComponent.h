@@ -95,8 +95,14 @@ public:
 	virtual void OnHeldUpdate(UMedXRInteractorComponent* Interactor, float DeltaTime) override;
 	virtual void OnRelease(UMedXRInteractorComponent* Interactor) override;
 
-	/** Ray grab: moves the object so its bounds centre sits at the holding hand. Call right after OnSelect, one-handed only. */
+	/**
+	 * Ray grab: moves the object so its bounds centre sits at the holding hand. Call right after OnSelect, one-handed only.
+	 * Happens once per object: later ray grabs hold it where it is.
+	 */
 	void PullToHand(const UMedXRInteractorComponent* Interactor);
+
+	/** Turns a one-handed hold about the world vertical through the object's centre (thumbstick left/right). */
+	void AdjustHoldYaw(const UMedXRInteractorComponent* Interactor, float DeltaDeg);
 
 	/** Moves a one-handed hold along a world direction (thumbstick push/pull), keeping it between MinCm and MaxCm from the hand. */
 	void AdjustHoldDistance(const UMedXRInteractorComponent* Interactor, const FVector& WorldDelta, float MinCm, float MaxCm);
@@ -120,6 +126,7 @@ private:
 	TArray<TWeakObjectPtr<UMedXRInteractorComponent>, TInlineAllocator<2>> Holders;
 	FTransform GrabOffset = FTransform::Identity;
 	bool bSnapped = false;
+	bool bPulledToHand = false;
 
 	// Precision mode
 	bool bPrecisionActive = false;

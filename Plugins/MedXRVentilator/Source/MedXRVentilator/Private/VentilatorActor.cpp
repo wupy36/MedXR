@@ -364,17 +364,32 @@ void AVentilatorActor::TintButtons()
 	}
 }
 
-void AVentilatorActor::MountScreen()
+void AVentilatorActor::OnConstruction(const FTransform& Transform)
 {
-	if (ScreenSocketName.IsNone() || !Housing->DoesSocketExist(ScreenSocketName))
+	Super::OnConstruction(Transform);
+	AttachScreenToSocket();
+}
+
+bool AVentilatorActor::AttachScreenToSocket()
+{
+	if (!Housing || !ScreenPanel || ScreenSocketName.IsNone() || !Housing->DoesSocketExist(ScreenSocketName))
 	{
-		return; // placeholder housing: keep the floating screen
+		return false; // placeholder housing: keep the floating screen
 	}
 	ScreenPanel->AttachToComponent(Housing, FAttachmentTransformRules::SnapToTargetNotIncludingScale, ScreenSocketName);
 	ScreenPanel->SetPivot(FVector2D(0.5f, 0.5f));
 	ScreenPanel->SetRelativeLocation(FVector(0.3f, 0.f, 0.f)); // just proud of the glass, so it never z-fights the printed image
 	ScreenPanel->SetRelativeRotation(FRotator::ZeroRotator);
 	FitMountedScreen();
+	return true;
+}
+
+void AVentilatorActor::MountScreen()
+{
+	if (!AttachScreenToSocket())
+	{
+		return;
+	}
 	// The screen draws at its desired size, which grows when alarms appear: keep it inside the display. (World timer: pauses with the game, which is fine for a layout refit.)
 	GetWorldTimerManager().SetTimer(ScreenFitTimer, this, &AVentilatorActor::FitMountedScreen, 0.5f, true);
 	UE_LOG(LogMedXRVent, Log, TEXT("%s: ventilator screen mounted on socket %s (%.0f x %.0f cm box)."), *GetName(), *ScreenSocketName.ToString(), MountedScreenWidthCm, MountedScreenHeightCm);

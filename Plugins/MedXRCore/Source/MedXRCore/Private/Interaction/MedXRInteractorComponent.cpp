@@ -436,10 +436,16 @@ void UMedXRInteractorComponent::UpdateHover()
 	IMedXRInteractable* NewHover = FindBestInteractable(State.Pose.GetLocation(), Settings->HoverRadiusCm, false);
 	bHoverByRay = false;
 	RayButton.Reset();
-	if (!NewHover && Settings->bRayGrab && IsUsingController() && State.bHasAim)
+	const bool bController = IsUsingController();
+	if (!NewHover && State.bHasAim && (bController ? Settings->bRayGrab : Settings->bHandRayButtons))
 	{
 		float Distance = 0.f;
 		NewHover = FindRayInteractable(Distance);
+		// Hand ray: push buttons only (and UI panels, via the widget pointer). Objects are grabbed by reaching for them.
+		if (!bController)
+		{
+			NewHover = nullptr;
+		}
 		// A UI panel in front of the object takes the ray.
 		const UWidgetInteractionComponent* Pointer = WidgetPointer.Get();
 		if ((NewHover || RayButton.IsValid()) && Pointer && Pointer->IsOverHitTestVisibleWidget() && Pointer->GetLastHitResult().Distance < Distance)
@@ -517,14 +523,24 @@ void UMedXRInteractorComponent::UpdateSelect(float DeltaTime)
 		ForceRelease();
 	}
 
-	// Thumbstick forward/back while holding: push the object out along the ray or pull it in.
-	if (IsUsingController() && State.bHasAim && FMath::Abs(State.ThumbstickY) > 0.2f)
+	// Thumbstick while holding: forward/back pushes the object out along the ray or pulls it in; left/right turns it.
+	// Only the stronger axis acts, so a slightly diagonal push does not also spin the object.
+	if (IsUsingController())
 	{
 		if (UMedXRGrabbableComponent* Grabbable = Cast<UMedXRGrabbableComponent>(HeldObject.Get()))
 		{
 			const UMedXRSettings* S = GetDefault<UMedXRSettings>();
-			const FVector Delta = State.AimPose.GetRotation().GetForwardVector() * (State.ThumbstickY * S->HoldPushSpeedCmPerSec * DeltaTime);
-			Grabbable->AdjustHoldDistance(this, Delta, 5.f, S->RayGrabMaxDistanceCm);
+			const float AbsX = FMath::Abs(State.ThumbstickX);
+			const float AbsY = FMath::Abs(State.ThumbstickY);
+			if (AbsY > 0.2f && AbsY >= AbsX && State.bHasAim)
+			{
+				const FVector Delta = State.AimPose.GetRotation().GetForwardVector() * (State.ThumbstickY * S->HoldPushSpeedCmPerSec * DeltaTime);
+				Grabbable->AdjustHoldDistance(this, Delta, 5.f, S->RayGrabMaxDistanceCm);
+			}
+			else if (AbsX > 0.2f && AbsX > AbsY)
+			{
+				Grabbable->AdjustHoldYaw(this, State.ThumbstickX * S->HoldRotateSpeedDegPerSec * DeltaTime);
+			}
 		}
 	}
 

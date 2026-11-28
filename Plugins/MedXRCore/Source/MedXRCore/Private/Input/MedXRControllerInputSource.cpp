@@ -190,6 +190,7 @@ bool FMedXRControllerInputSource::Poll(EControllerHand Hand, FMedXRHandState& Ou
 	Out.Select = bLeft ? ReadAxis(Bindings.SelectLeft, SelectLeft) : ReadAxis(Bindings.SelectRight, SelectRight);
 	Out.Grip   = bLeft ? ReadAxis(Bindings.GripLeft, GripLeft)     : ReadAxis(Bindings.GripRight, GripRight);
 	Out.ThumbstickY = ReadSigned(bLeft ? EKeys::OculusTouch_Left_Thumbstick_Y : EKeys::OculusTouch_Right_Thumbstick_Y);
+	Out.ThumbstickX = ReadSigned(bLeft ? EKeys::OculusTouch_Left_Thumbstick_X : EKeys::OculusTouch_Right_Thumbstick_X);
 	Out.bTracked = true;
 	return true;
 }

@@ -40,6 +40,10 @@ struct MEDXRCORE_API FMedXRHandState
 	UPROPERTY(BlueprintReadOnly, Category = "MedXR")
 	float ThumbstickY = 0.f;
 
+	/** Thumbstick right (+1) / left (-1). Controllers only; 0 for hand tracking. */
+	UPROPERTY(BlueprintReadOnly, Category = "MedXR")
+	float ThumbstickX = 0.f;
+
 	UPROPERTY(BlueprintReadOnly, Category = "MedXR")
 	bool bTracked = false;
 };

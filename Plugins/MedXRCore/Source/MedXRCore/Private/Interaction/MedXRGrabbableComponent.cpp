@@ -76,12 +76,31 @@ void UMedXRGrabbableComponent::CacheGrabOffset(const UMedXRInteractorComponent* 
 
 void UMedXRGrabbableComponent::PullToHand(const UMedXRInteractorComponent* Interactor)
 {
-	if (!UpdatedPrimitive || Holders.Num() != 1 || Holders[0].Get() != Interactor)
+	// Only the first ray grab brings the object in; later grabs keep it where it was left (at a distance).
+	if (!UpdatedPrimitive || Holders.Num() != 1 || Holders[0].Get() != Interactor || bPulledToHand)
 	{
 		return;
 	}
+	bPulledToHand = true;
 	const FVector Delta = Interactor->GetHandPose().GetLocation() - UpdatedPrimitive->Bounds.Origin;
 	UpdatedPrimitive->SetWorldLocation(UpdatedPrimitive->GetComponentLocation() + Delta, false, nullptr, ETeleportType::TeleportPhysics);
+	CacheGrabOffset(Interactor);
+}
+
+void UMedXRGrabbableComponent::AdjustHoldYaw(const UMedXRInteractorComponent* Interactor, float DeltaDeg)
+{
+	if (!UpdatedPrimitive || Holders.Num() != 1 || Holders[0].Get() != Interactor || bPrecisionActive)
+	{
+		return;
+	}
+	// Turn about the world vertical through the bounds centre, then re-express the hold in hand space.
+	const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians(DeltaDeg));
+	const FTransform Obj = UpdatedPrimitive->GetComponentTransform();
+	const FVector Pivot = UpdatedPrimitive->Bounds.Origin;
+	FTransform Turned = Obj;
+	Turned.SetRotation(Turn * Obj.GetRotation());
+	Turned.SetLocation(Pivot + Turn.RotateVector(Obj.GetLocation() - Pivot));
+	UpdatedPrimitive->SetWorldTransform(Turned, false, nullptr, ETeleportType::TeleportPhysics);
 	CacheGrabOffset(Interactor);
 }
 

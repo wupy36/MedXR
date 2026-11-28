@@ -3,12 +3,15 @@
 #include "Camera/CameraComponent.h"
 #include "Components/WidgetInteractionComponent.h"
 #include "Training/MedXRTrainingSubsystem.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Components/TextRenderComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
 #include "HeadMountedDisplayFunctionLibrary.h"
+#include "HeadMountedDisplayTypes.h"
 #include "Input/MedXRControllerInputSource.h"
 #include "Input/MedXRHandTrackingInputSource.h"
 #include "InputAction.h"
@@ -192,6 +195,10 @@ void AMedXRPawn::BeginPlay()
 		MenuButton->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		ToggleButton->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	}
+	if (Settings->bShowTrackedHandMesh && UHeadMountedDisplayFunctionLibrary::IsHeadMountedDisplayEnabled())
+	{
+		CreateTrackedHandMeshes();
+	}
 	for (UMedXRInteractorComponent* Interactor : { LeftInteractor.Get(), RightInteractor.Get() })
 	{
 		Interactor->OnInputSourceChanged.AddDynamic(this, &AMedXRPawn::HandleInputSourceChanged);
@@ -347,6 +354,25 @@ void AMedXRPawn::Tick(float DeltaSeconds)
 		bMenuKeyDown = bDown;
 	}
 
+	FitTrackedHandMesh(LeftHandMesh.Get(), EControllerHand::Left);
+	FitTrackedHandMesh(RightHandMesh.Get(), EControllerHand::Right);
+
+	// Meta's hand mesh loads once the XR session is up; swap the placeholder sphere for it when it arrives.
+	const bool bLeftReady = LeftHandMesh.IsValid() && LeftHandMesh->GetSkinnedAsset() != nullptr;
+	const bool bRightReady = RightHandMesh.IsValid() && RightHandMesh->GetSkinnedAsset() != nullptr;
+	if (bLeftReady != bLeftHandMeshReady)
+	{
+		bLeftHandMeshReady = bLeftReady;
+		UE_LOG(LogMedXRCore, Log, TEXT("Tracked hand mesh (left) %s."), bLeftReady ? TEXT("ready") : TEXT("lost"));
+		RefreshHandVisuals(LeftInteractor);
+	}
+	if (bRightReady != bRightHandMeshReady)
+	{
+		bRightHandMeshReady = bRightReady;
+		UE_LOG(LogMedXRCore, Log, TEXT("Tracked hand mesh (right) %s."), bRightReady ? TEXT("ready") : TEXT("lost"));
+		RefreshHandVisuals(RightInteractor);
+	}
+
 	if (!GetDefault<UMedXRSettings>()->bShowInputDebug)
 	{
 		return;
@@ -381,10 +407,122 @@ void AMedXRPawn::RefreshHandVisuals(UMedXRInteractorComponent* Interactor)
 	UTextRenderComponent* Hint = bLeft ? LeftHint.Get() : RightHint.Get();
 	const bool bController = Interactor->IsUsingController() && Model->GetStaticMesh() != nullptr;
 	const bool bHintDone = bLeft ? bLeftHintDone : bRightHintDone;
+	USkinnedMeshComponent* HandMesh = (bLeft ? LeftHandMesh : RightHandMesh).Get();
+	const bool bHandMeshReady = HandMesh && HandMesh->GetSkinnedAsset() != nullptr;
 
 	Model->SetVisibility(bController);
-	Sphere->SetVisibility(!bController);
+	// Hand tracking: Meta's hand mesh when it has loaded (it also hides itself on low tracking confidence), else the sphere.
+	Sphere->SetVisibility(!bController && !bHandMeshReady);
+	if (HandMesh)
+	{
+		HandMesh->SetVisibility(!bController);
+	}
 	Hint->SetVisibility(bController && !bHintDone && GetDefault<UMedXRSettings>()->bShowControllerHints);
+}
+
+void AMedXRPawn::CreateTrackedHandMeshes()
+{
+	UClass* HandClass = FindObject<UClass>(nullptr, TEXT("/Script/OculusXRInput.OculusXRHandComponent"));
+	if (!HandClass || !HandClass->IsChildOf(USkinnedMeshComponent::StaticClass()))
+	{
+		UE_LOG(LogMedXRCore, Log, TEXT("Meta XR hand component not available; hand tracking keeps the placeholder spheres."));
+		return;
+	}
+
+	UMaterialInterface* Material = GetDefault<UMedXRSettings>()->TrackedHandMaterial.LoadSynchronous();
+
+	auto SetEnum = [](UObject* Obj, FName Prop, int64 Value)
+	{
+		if (FEnumProperty* P = FindFProperty<FEnumProperty>(Obj->GetClass(), Prop))
+		{
+			P->GetUnderlyingProperty()->SetIntPropertyValue(P->ContainerPtrToValuePtr<void>(Obj), Value);
+		}
+		else
+		{
+			UE_LOG(LogMedXRCore, Warning, TEXT("OculusXRHandComponent has no enum property %s."), *Prop.ToString());
+		}
+	};
+
+	auto Make = [&](const TCHAR* Name, USceneComponent* Grip, int64 HandType) -> USkinnedMeshComponent*
+	{
+		USkinnedMeshComponent* Mesh = NewObject<USkinnedMeshComponent>(this, HandClass, Name);
+		// EOculusXRHandType: None = 0, HandLeft = 1, HandRight = 2.
+		SetEnum(Mesh, TEXT("SkeletonType"), HandType);
+		SetEnum(Mesh, TEXT("MeshType"), HandType);
+		if (Material)
+		{
+			if (FObjectProperty* P = FindFProperty<FObjectProperty>(HandClass, TEXT("MaterialOverride")))
+			{
+				P->SetObjectPropertyValue_InContainer(Mesh, Material);
+			}
+		}
+		Mesh->SetupAttachment(Grip);
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->SetCastShadow(false);
+		Mesh->SetVisibility(false);
+		Mesh->RegisterComponent();
+		AddInstanceComponent(Mesh);
+		return Mesh;
+	};
+
+	// The grip motion controllers are not tracked under hand tracking, so the meshes hang off the origin and
+	// FitTrackedHandMesh places them on the tracked hand every frame.
+	LeftHandMesh = Make(TEXT("LeftTrackedHand"), VROrigin, 1);
+	RightHandMesh = Make(TEXT("RightTrackedHand"), VROrigin, 2);
+	UE_LOG(LogMedXRCore, Log, TEXT("Meta XR tracked hand meshes created."));
+}
+
+void AMedXRPawn::FitTrackedHandMesh(USkinnedMeshComponent* Mesh, EControllerHand Hand)
+{
+	// Meta's component poses the fingers but takes its placement from its parent. Place it by matching four rigid
+	// palm points of the posed mesh (component space) to the same tracked joints (world space): wrist, index,
+	// middle and little-finger knuckles. Bone indices follow Meta's hand skeleton (EHandBoneId).
+	constexpr int32 BoneWrist = 0, BoneIndex1 = 6, BoneMiddle1 = 9, BonePinky1 = 16;
+	if (!Mesh || !Mesh->GetSkinnedAsset() || Mesh->GetNumBones() <= BonePinky1 || !Mesh->IsVisible())
+	{
+		return;
+	}
+
+	FXRHandTrackingState S;
+	UHeadMountedDisplayFunctionLibrary::GetHandTrackingState(this, EXRSpaceType::UnrealWorldSpace, Hand, S);
+	if (!S.bValid || S.TrackingStatus == ETrackingStatus::NotTracked || S.HandKeyLocations.Num() < EHandKeypointCount)
+	{
+		return;
+	}
+
+	auto MakeFrame = [](const FVector& Wrist, const FVector& Index, const FVector& Middle, const FVector& Little, FTransform& Out) -> bool
+	{
+		const FVector X = (Middle - Wrist).GetSafeNormal();
+		const FVector Across = Index - Little;
+		const FVector Z = FVector::CrossProduct(X, Across).GetSafeNormal();
+		if (X.IsNearlyZero() || Z.IsNearlyZero())
+		{
+			return false;
+		}
+		const FVector Y = FVector::CrossProduct(Z, X);
+		Out = FTransform(FMatrix(X, Y, Z, Wrist));
+		return true;
+	};
+
+	const FTransform Identity = FTransform::Identity;
+	FTransform MeshFrame, TrackedFrame;
+	const bool bMesh = MakeFrame(
+		Mesh->GetBoneTransform(BoneWrist, Identity).GetLocation(),
+		Mesh->GetBoneTransform(BoneIndex1, Identity).GetLocation(),
+		Mesh->GetBoneTransform(BoneMiddle1, Identity).GetLocation(),
+		Mesh->GetBoneTransform(BonePinky1, Identity).GetLocation(), MeshFrame);
+	const bool bTracked = MakeFrame(
+		S.HandKeyLocations[(int32)EHandKeypoint::Wrist],
+		S.HandKeyLocations[(int32)EHandKeypoint::IndexProximal],
+		S.HandKeyLocations[(int32)EHandKeypoint::MiddleProximal],
+		S.HandKeyLocations[(int32)EHandKeypoint::LittleProximal], TrackedFrame);
+	if (bMesh && bTracked)
+	{
+		// World = Component * ... : solve Component so that MeshFrame (in component space) lands on TrackedFrame.
+		FTransform World = MeshFrame.Inverse() * TrackedFrame;
+		World.SetScale3D(Mesh->GetComponentScale());
+		Mesh->SetWorldTransform(World);
+	}
 }
 
 void AMedXRPawn::HandleMenuPressed(UMedXRPokeButtonComponent* Button)
