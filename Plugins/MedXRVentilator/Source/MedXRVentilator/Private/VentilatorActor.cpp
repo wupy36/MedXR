@@ -397,7 +397,9 @@ void AVentilatorActor::MountScreen()
 
 void AVentilatorActor::FitMountedScreen()
 {
-	const FVector2D Draw = ScreenPanel->GetCurrentDrawSize(); // the desired size actually drawn
+	// The desired size actually drawn. Outside a game world (editor preview) it is only the placeholder DrawSize, so use the screen's nominal size.
+	const UWorld* World = GetWorld();
+	const FVector2D Draw = (World && World->IsGameWorld()) ? FVector2D(ScreenPanel->GetCurrentDrawSize()) : FVector2D::ZeroVector;
 	const float WidthPx = Draw.X > 0 ? static_cast<float>(Draw.X) : UVentScreen::WidthPx;
 	const float HeightPx = Draw.Y > 0 ? static_cast<float>(Draw.Y) : UVentScreen::WidthPx;
 	const float CmPerPx = FMath::Min(MountedScreenWidthCm / WidthPx, MountedScreenHeightCm / HeightPx);
