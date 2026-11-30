@@ -7,6 +7,7 @@
 class UInputAction;
 class UInputMappingContext;
 class UMaterialInterface;
+class USoundBase;
 
 /**
  * Global interaction tunables (Project Settings > Plugins > MedXR Core).
@@ -20,6 +21,26 @@ class MEDXRCORE_API UMedXRSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
+	UMedXRSettings();
+
+	// ---- Audio ----
+	UPROPERTY(Config, EditAnywhere, Category = "Audio")
+	bool bEnableSoundEffects = true;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Audio", meta = (ClampMin = "0", ClampMax = "2"))
+	float SoundEffectsVolume = 1.f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Audio", meta = (ClampMin = "0", ClampMax = "2"))
+	float AmbienceVolume = 1.f;
+
+	/** Cue name -> sound. Defaults: /Game/MedXR/Audio/MetaSounds/MS_<Cue> (built by Content/Python/medxr_audio_build.py). */
+	UPROPERTY(Config, EditAnywhere, Category = "Audio")
+	TMap<FName, TSoftObjectPtr<USoundBase>> SoundCues;
+
+	/** Map asset name (e.g. Hub) -> looping ambience cue played while that level is loaded. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audio")
+	TMap<FName, FName> LevelAmbience;
+
 	// ---- Hover / select ----
 	UPROPERTY(Config, EditAnywhere, Category = "Interaction", meta = (ClampMin = "0.5", Units = "cm"))
 	float HoverRadiusCm = 6.f;

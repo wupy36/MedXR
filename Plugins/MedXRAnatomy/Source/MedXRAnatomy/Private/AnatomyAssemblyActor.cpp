@@ -1,6 +1,7 @@
 #include "AnatomyAssemblyActor.h"
 
 #include "AnatomyAssemblyDefinition.h"
+#include "Audio/MedXRAudioSubsystem.h"
 #include "AnatomyGuideViewModel.h"
 #include "AnatomyGuideWidget.h"
 #include "AnatomyPartActor.h"
@@ -388,6 +389,7 @@ void AAnatomyAssemblyActor::HandlePartSnap(UMedXRGrabbableComponent* Grabbable, 
 		{
 			Training->RecordCompleted();
 		}
+		UMedXRAudioSubsystem::Play(this, MedXRCue::SuccessFlourish);
 		OnAssemblyCompleted.Broadcast(Results);
 	}
 }
@@ -509,6 +511,7 @@ void AAnatomyAssemblyActor::ShowHint()
 		return; // Learn already shows ghosts; Assess has no hints
 	}
 	Hint.Show(Now(), GetDefault<UMedXRAnatomySettings>()->HintSeconds);
+	UMedXRAudioSubsystem::Play(this, MedXRCue::Hint);
 	if (UMedXRSessionLogger* Logger = UMedXRSessionLogger::Get(this))
 	{
 		Logger->LogEvent(TEXT("AssemblyHint"), Definition ? Definition->DisplayName.ToString() : FString(), NAME_None, (float)PlacedCount);

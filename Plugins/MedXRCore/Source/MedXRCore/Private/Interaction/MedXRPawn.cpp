@@ -1,5 +1,6 @@
 #include "Interaction/MedXRPawn.h"
 
+#include "Audio/MedXRAudioSubsystem.h"
 #include "Camera/CameraComponent.h"
 #include "Components/WidgetInteractionComponent.h"
 #include "Training/MedXRTrainingSubsystem.h"
@@ -349,6 +350,7 @@ void AMedXRPawn::Tick(float DeltaSeconds)
 		if (bDown && !bMenuKeyDown)
 		{
 			UE_LOG(LogMedXRCore, Log, TEXT("Menu button (X/Y) pressed."));
+			PlayMenuCue();
 			OnMenuRequested.Broadcast();
 		}
 		bMenuKeyDown = bDown;
@@ -527,11 +529,20 @@ void AMedXRPawn::FitTrackedHandMesh(USkinnedMeshComponent* Mesh, EControllerHand
 
 void AMedXRPawn::HandleMenuPressed(UMedXRPokeButtonComponent* Button)
 {
+	PlayMenuCue();
 	OnMenuRequested.Broadcast();
+}
+
+void AMedXRPawn::PlayMenuCue() const
+{
+	// The menu pauses the game, so a request while paused closes it.
+	const UWorld* World = GetWorld();
+	UMedXRAudioSubsystem::Play(this, (World && World->IsPaused()) ? MedXRCue::MenuClose : MedXRCue::MenuOpen);
 }
 
 void AMedXRPawn::HandleTogglePressed(UMedXRPokeButtonComponent* Button)
 {
+	UMedXRAudioSubsystem::Play(this, Button->bToggledOn ? MedXRCue::ToggleOn : MedXRCue::ToggleOff);
 	if (UMedXRSessionLogger* Logger = UMedXRSessionLogger::Get(this))
 	{
 		Logger->LogEvent(TEXT("WristToggle"), Button->bToggledOn ? TEXT("On") : TEXT("Off"));

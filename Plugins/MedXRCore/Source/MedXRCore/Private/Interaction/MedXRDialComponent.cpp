@@ -1,5 +1,7 @@
 #include "Interaction/MedXRDialComponent.h"
 
+#include "Audio/MedXRAudioSubsystem.h"
+
 #include "Interaction/MedXRCollision.h"
 #include "Interaction/MedXRInteractorComponent.h"
 
@@ -80,6 +82,7 @@ void UMedXRDialComponent::OnHeldUpdate(UMedXRInteractorComponent* Interactor, fl
 		ApplyAngle(Snapped);
 		OnValueChanged.Broadcast(this, GetValue());
 		Interactor->PlayHapticTick(); // short, low amplitude
+		UMedXRAudioSubsystem::PlayAt(this, MedXRCue::DialTick, GetComponentLocation(), 1.f, FMath::FRandRange(0.94f, 1.06f));
 	}
 }
 

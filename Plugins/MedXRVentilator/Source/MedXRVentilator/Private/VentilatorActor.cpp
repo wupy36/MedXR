@@ -1,6 +1,8 @@
 #include "VentilatorActor.h"
 
+#include "Audio/MedXRAudioSubsystem.h"
 #include "CableComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -194,11 +196,113 @@ void AVentilatorActor::BeginPlay()
 
 	ConnectorGrab->SnapNow(); // start connected
 	RefreshLabels();
+
+	// Audio: bound after the initial connect so the level does not open with a connect click.
+	ConnectorGrab->bPlayGrabSounds = false; // the circuit connect / disconnect cues speak for the connector
+	Controller->OnCue.AddUObject(this, &AVentilatorActor::HandleCue);
+	Controller->OnStateChanged.AddDynamic(this, &AVentilatorActor::HandleStateChanged);
+	Controller->OnScenarioFinished.AddDynamic(this, &AVentilatorActor::HandleScenarioFinished);
+	GetWorldTimerManager().SetTimer(AlarmAudioTimer, this, &AVentilatorActor::UpdateAlarmAudio, 0.25f, true);
+}
+
+FVector AVentilatorActor::GetDeviceSoundLocation() const
+{
+	return ScreenPanel ? ScreenPanel->GetComponentLocation() : GetActorLocation();
+}
+
+void AVentilatorActor::HandleCue(FName Cue)
+{
+	const bool bBreath = Cue == MedXRCue::BreathInhale || Cue == MedXRCue::BreathExhale;
+	const bool bCircuit = Cue == MedXRCue::CircuitConnect || Cue == MedXRCue::CircuitDisconnect;
+	// Breath and circuit sounds come from the patient connector; the rest from the device.
+	const FVector Where = ((bBreath || bCircuit) && Connector) ? Connector->GetComponentLocation() : GetDeviceSoundLocation();
+	if (bBreath && Controller && !Controller->IsCircuitConnected())
+	{
+		return; // no gas reaches the patient: the disconnect alarm is the sound to hear
+	}
+	UMedXRAudioSubsystem::PlayAt(this, Cue, Where);
+}
+
+void AVentilatorActor::HandleStateChanged(EVentState From, EVentState To)
+{
+	FName Cue;
+	if (To == EVentState::Off)
+	{
+		Cue = MedXRCue::VentPowerOff;
+	}
+	else if (From == EVentState::Off)
+	{
+		Cue = MedXRCue::VentPowerOn;
+	}
+	else if (To == EVentState::Ventilating && From == EVentState::Standby)
+	{
+		Cue = MedXRCue::VentStart;
+	}
+	else if (To == EVentState::Standby)
+	{
+		Cue = MedXRCue::VentStop;
+	}
+	if (!Cue.IsNone())
+	{
+		UMedXRAudioSubsystem::PlayAt(this, Cue, GetDeviceSoundLocation());
+	}
+}
+
+void AVentilatorActor::HandleScenarioFinished(int32 Responded, int32 Expected)
+{
+	UMedXRAudioSubsystem::Play(this, MedXRCue::SuccessFlourish);
+}
+
+void AVentilatorActor::UpdateAlarmAudio()
+{
+	if (!Controller)
+	{
+		return;
+	}
+	const bool bHasAlarms = Controller->GetActiveAlarms() != EVentAlarm::None;
+	if (bHadAlarms && !bHasAlarms)
+	{
+		UMedXRAudioSubsystem::PlayAt(this, MedXRCue::AlarmCleared, GetDeviceSoundLocation());
+	}
+	bHadAlarms = bHasAlarms;
+
+	const EVentAlarmPriority Priority = Controller->IsAlarmAudible() ? Controller->GetHighestAlarmPriority() : EVentAlarmPriority::None;
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Priority != AlarmAudioPriority)
+	{
+		// Silenced, cleared or escalated: cut the current burst and start the new pattern straight away.
+		if (UAudioComponent* Burst = AlarmAudio.Get())
+		{
+			Burst->Stop();
+		}
+		AlarmAudio.Reset();
+		AlarmAudioPriority = Priority;
+		NextAlarmBurst = Now;
+	}
+	if (Priority == EVentAlarmPriority::None || Now < NextAlarmBurst)
+	{
+		return;
+	}
+	// Burst repeat intervals in the IEC 60601-1-8 ranges; a low-priority advisory sounds once per change.
+	const FName Cue = Priority == EVentAlarmPriority::High ? FName(MedXRCue::AlarmHigh)
+	                : Priority == EVentAlarmPriority::Medium ? FName(MedXRCue::AlarmMedium) : FName(MedXRCue::AlarmLow);
+	const double Interval = Priority == EVentAlarmPriority::High ? 6.5 : Priority == EVentAlarmPriority::Medium ? 7.0 : TNumericLimits<float>::Max();
+	AlarmAudio = UMedXRAudioSubsystem::PlayAt(this, Cue, GetDeviceSoundLocation());
+	NextAlarmBurst = Now + Interval;
 }
 
 void AVentilatorActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(ScreenFitTimer);
+	GetWorldTimerManager().ClearTimer(AlarmAudioTimer);
+	if (Controller)
+	{
+		Controller->OnCue.RemoveAll(this);
+	}
+	if (UAudioComponent* Burst = AlarmAudio.Get())
+	{
+		Burst->Stop();
+	}
 	ShowOnPanel(ScreenPanel, nullptr);
 	ShowOnPanel(GuidePanel, nullptr);
 	if (ScreenViewModel)
@@ -263,6 +367,12 @@ void AVentilatorActor::RefreshLabels()
 void AVentilatorActor::HandlePendingChanged()
 {
 	// Propose, Confirm and Cancel all land here; Cancel turns the knob back to the applied value.
+	const bool bPending = Controller && Controller->HasPending();
+	if (bPending && !bHadPending)
+	{
+		UMedXRAudioSubsystem::PlayAt(this, MedXRCue::SettingPending, GetDeviceSoundLocation()); // first edit only, not every detent
+	}
+	bHadPending = bPending;
 	ConfigureKnob();
 	RefreshLabels();
 }

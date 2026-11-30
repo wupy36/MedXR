@@ -57,6 +57,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Snap")
 	bool bLockWhenSnapped = true;
 
+	/**
+	 * Grab, release and snap sounds. Off for objects whose station plays its own (e.g. the breathing-circuit connector).
+	 * Native only (not saved), set from C++.
+	 */
+	bool bPlayGrabSounds = true;
+
+	/** A failed snap within this many position tolerances of the target plays the "miss" cue; farther away is a plain release. */
+	float NearMissToleranceMultiple = 4.f;
+
 	/** Ray grab brings this object to the hand. Off for large handles (e.g. a whole assembly), which are moved from where they are. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR")
 	bool bPullOnRayGrab = true;
@@ -118,7 +127,8 @@ private:
 	void BeginTwoHand();
 	void CacheGrabOffset(const UMedXRInteractorComponent* Interactor);
 	void Unsnap();
-	void EvaluateSnapOnRelease();
+	/** Snaps if within tolerance; returns the release cue (snap success, near miss, or plain release). */
+	FName EvaluateSnapOnRelease();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPrimitiveComponent> UpdatedPrimitive;

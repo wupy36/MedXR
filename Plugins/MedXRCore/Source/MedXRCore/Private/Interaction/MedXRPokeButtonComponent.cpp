@@ -1,5 +1,7 @@
 #include "Interaction/MedXRPokeButtonComponent.h"
 
+#include "Audio/MedXRAudioSubsystem.h"
+
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Interaction/MedXRCollision.h"
@@ -74,5 +76,6 @@ void UMedXRPokeButtonComponent::Press()
 	{
 		bToggledOn = !bToggledOn;
 	}
+	UMedXRAudioSubsystem::PlayAt(this, MedXRCue::UIPress, GetComponentLocation());
 	OnPressed.Broadcast(this);
 }

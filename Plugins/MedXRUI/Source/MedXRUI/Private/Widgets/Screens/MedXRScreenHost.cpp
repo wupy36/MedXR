@@ -1,5 +1,6 @@
 #include "Widgets/Screens/MedXRScreenHost.h"
 
+#include "Audio/MedXRAudioSubsystem.h"
 #include "Blueprint/WidgetTree.h"
 #include "CommonActivatableWidget.h"
 #include "Components/SizeBox.h"
@@ -239,6 +240,7 @@ UMedXRScreen* UMedXRHostedScreen::PushOnHost(TSubclassOf<UMedXRScreen> ScreenCla
 
 void UMedXRHostedScreen::PopSelf()
 {
+	UMedXRAudioSubsystem::Play(this, MedXRCue::UIBack);
 	if (UMedXRScreenHost* MyHost = GetHost())
 	{
 		MyHost->RemoveScreen(this);

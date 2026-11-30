@@ -1,5 +1,6 @@
 #include "Interaction/MedXRInteractorComponent.h"
 
+#include "Audio/MedXRAudioSubsystem.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -115,6 +116,7 @@ void UMedXRInteractorComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 			WidgetPointer->PressPointerKey(EKeys::LeftMouseButton);
 			bWidgetPressed = true;
 			PlayHaptic(GetDefault<UMedXRSettings>()->HapticUIPressAmplitude, GetDefault<UMedXRSettings>()->HapticGrabDuration);
+			UMedXRAudioSubsystem::Play(this, MedXRCue::UIPress);
 		}
 		else if (bReleased)
 		{
@@ -203,6 +205,7 @@ void UMedXRInteractorComponent::UpdateWidgetPointer()
 	if (bOverInteractable && !bWasOverInteractableWidget)
 	{
 		PlayHaptic(GetDefault<UMedXRSettings>()->HapticUIHoverAmplitude, GetDefault<UMedXRSettings>()->HapticTickDuration);
+		UMedXRAudioSubsystem::Play(this, MedXRCue::UIHover);
 	}
 	bWasOverInteractableWidget = bOverInteractable;
 }
@@ -510,6 +513,7 @@ void UMedXRInteractorComponent::UpdateSelect(float DeltaTime)
 			WidgetPointer->PressPointerKey(EKeys::LeftMouseButton);
 			bWidgetPressed = true;
 			PlayHaptic(GetDefault<UMedXRSettings>()->HapticUIPressAmplitude, GetDefault<UMedXRSettings>()->HapticGrabDuration);
+			UMedXRAudioSubsystem::Play(this, MedXRCue::UIPress);
 		}
 		else if (UMedXRPokeButtonComponent* Button = RayButton.Get())
 		{

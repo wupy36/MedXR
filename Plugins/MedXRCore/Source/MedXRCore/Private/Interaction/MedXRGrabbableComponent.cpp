@@ -1,5 +1,7 @@
 #include "Interaction/MedXRGrabbableComponent.h"
 
+#include "Audio/MedXRAudioSubsystem.h"
+
 #include "Components/PrimitiveComponent.h"
 #include "GameFramework/Actor.h"
 #include "Interaction/MedXRCollision.h"
@@ -142,6 +144,10 @@ void UMedXRGrabbableComponent::OnSelect(UMedXRInteractorComponent* Interactor)
 		BeginTwoHand();
 	}
 
+	if (bPlayGrabSounds)
+	{
+		UMedXRAudioSubsystem::PlayAt(this, MedXRCue::Grab, Interactor->GetHandPose().GetLocation(), 1.f, FMath::FRandRange(0.95f, 1.05f));
+	}
 	OnGrabbed.Broadcast(this, Interactor);
 	if (UMedXRSessionLogger* Logger = UMedXRSessionLogger::Get(this))
 	{
@@ -264,21 +270,31 @@ void UMedXRGrabbableComponent::OnRelease(UMedXRInteractorComponent* Interactor)
 
 	bPrecisionActive = false;
 	OnReleased.Broadcast(this, Interactor);
-	EvaluateSnapOnRelease();
+	const FName Cue = EvaluateSnapOnRelease();
+	if (bPlayGrabSounds && UpdatedPrimitive)
+	{
+		UMedXRAudioSubsystem::PlayAt(this, Cue, UpdatedPrimitive->Bounds.Origin, 1.f, Cue == MedXRCue::Release ? FMath::FRandRange(0.95f, 1.05f) : 1.f);
+	}
 }
 
-void UMedXRGrabbableComponent::EvaluateSnapOnRelease()
+FName UMedXRGrabbableComponent::EvaluateSnapOnRelease()
 {
 	if (!SnapTarget || !UpdatedPrimitive || SnapTarget->IsOccupied())
 	{
-		return;
+		return MedXRCue::Release;
 	}
 
 	const FMedXRSnapResult R = SnapTarget->Evaluate(UpdatedPrimitive->GetComponentTransform());
+	FName Cue = MedXRCue::Release;
 	if (R.bWithinTolerance)
 	{
 		SnapTarget->Commit(UpdatedPrimitive);
 		bSnapped = true;
+		Cue = MedXRCue::SnapSuccess;
+	}
+	else if (R.PosErrMm < SnapTarget->PosToleranceMm * NearMissToleranceMultiple)
+	{
+		Cue = MedXRCue::SnapMiss; // close to the target but not lined up; a drop elsewhere is just a release
 	}
 
 	UE_LOG(LogMedXRCore, Verbose, TEXT("Snap %s: pos %.2f mm, rot %.2f deg -> %s"), *GetNameSafe(GetOwner()), R.PosErrMm, R.RotErrDeg, R.bWithinTolerance ? TEXT("snapped") : TEXT("missed"));
@@ -287,6 +303,7 @@ void UMedXRGrabbableComponent::EvaluateSnapOnRelease()
 		Logger->LogEvent(TEXT("SnapAttempt"), GetNameSafe(GetOwner()), R.bWithinTolerance ? FName(TEXT("Pass")) : FName(TEXT("Fail")), R.PosErrMm, R.RotErrDeg);
 	}
 	OnSnapEvaluated.Broadcast(this, R.bWithinTolerance, R.PosErrMm, R.RotErrDeg);
+	return Cue;
 }
 
 void UMedXRGrabbableComponent::SnapNow()

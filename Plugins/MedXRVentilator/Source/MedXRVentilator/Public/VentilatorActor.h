@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "VentilatorController.h" // EVentState / EVentAlarmPriority in the audio handlers
 #include "VentilatorActor.generated.h"
 
 class UCableComponent;
@@ -92,6 +93,21 @@ private:
 	UFUNCTION() void HandleConnectorSnap(UMedXRGrabbableComponent* Grabbable, bool bSnapped, float PosErrMm, float RotErrDeg);
 	UFUNCTION() void HandleConnectorUnsnap(UMedXRGrabbableComponent* Grabbable);
 	UFUNCTION() void HandlePendingChanged();
+	UFUNCTION() void HandleStateChanged(EVentState From, EVentState To);
+	UFUNCTION() void HandleScenarioFinished(int32 Responded, int32 Expected);
+
+	// ---- Audio ----
+	/** Plays a controller cue at the device (breaths come from the patient connector). */
+	void HandleCue(FName Cue);
+	/** Starts, repeats and stops the alarm bursts for the highest audible priority; plays the all-clear. */
+	void UpdateAlarmAudio();
+	FVector GetDeviceSoundLocation() const;
+	FTimerHandle AlarmAudioTimer;
+	TWeakObjectPtr<class UAudioComponent> AlarmAudio;
+	EVentAlarmPriority AlarmAudioPriority = EVentAlarmPriority::None;
+	double NextAlarmBurst = 0.0;
+	bool bHadAlarms = false;
+	bool bHadPending = false;
 
 	void StartScenario();
 	void ConfigureKnob();

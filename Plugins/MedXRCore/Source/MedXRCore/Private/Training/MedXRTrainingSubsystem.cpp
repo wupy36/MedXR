@@ -1,5 +1,6 @@
 #include "Training/MedXRTrainingSubsystem.h"
 
+#include "Audio/MedXRAudioSubsystem.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -198,6 +199,7 @@ void UMedXRTrainingSubsystem::TravelTo(const TSoftObjectPtr<UWorld>& Level)
 	bTravelling = true;
 
 	UGameplayStatics::SetGamePaused(World, false);
+	UMedXRAudioSubsystem::Play(World, MedXRCue::FadeWhoosh);
 
 	const UMedXRSettings* Settings = GetDefault<UMedXRSettings>();
 	if (APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(World, 0))

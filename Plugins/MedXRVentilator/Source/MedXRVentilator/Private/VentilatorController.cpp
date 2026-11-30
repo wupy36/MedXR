@@ -1,5 +1,6 @@
 #include "VentilatorController.h"
 
+#include "Audio/MedXRAudioSubsystem.h"
 #include "MedXRVentSettings.h"
 #include "MedXRVentilator.h"
 #include "Telemetry/MedXRSessionLogger.h"
@@ -187,6 +188,11 @@ void UVentilatorController::AdvanceSimulation(float DeltaTime)
 	{
 		SimTime += SimDt;
 		Latest = Model.Step(SimDt, SimTime);
+		if (Latest.bInsp != bLastInsp)
+		{
+			bLastInsp = Latest.bInsp;
+			OnCue.Broadcast(bLastInsp ? FName(MedXRCue::BreathInhale) : FName(MedXRCue::BreathExhale));
+		}
 		Samples[Head] = Latest;
 		Head = (Head + 1) % Samples.Num();
 		NumValid = FMath::Min(NumValid + 1, Samples.Num());
@@ -521,6 +527,10 @@ void UVentilatorController::SilenceAlarms(float Seconds)
 	// Pressing Silence again while silenced also acknowledges whatever has been raised since.
 	SilencedMask = IsSilenced() ? (SilencedMask | ActiveAlarms) : ActiveAlarms;
 	SilenceRemaining = FMath::Max(0.f, Seconds);
+	if (Seconds > 0.f)
+	{
+		OnCue.Broadcast(MedXRCue::AlarmSilence);
+	}
 	if (!IsSilenced())
 	{
 		SilencedMask = EVentAlarm::None;
@@ -676,6 +686,7 @@ void UVentilatorController::SetCircuitConnected(bool bConnected)
 		return;
 	}
 	Model.bCircuitConnected = bConnected;
+	OnCue.Broadcast(bConnected ? FName(MedXRCue::CircuitConnect) : FName(MedXRCue::CircuitDisconnect));
 	Tracker.ResetCurrentBreath(); // so the alarm reflects the disconnect within one breath
 	AddEvent(bConnected ? LOCTEXT("EvConnected", "Circuit connected") : LOCTEXT("EvDisconnected", "Circuit disconnected"));
 
@@ -809,6 +820,7 @@ void UVentilatorController::ConfirmPending()
 
 	if (Mask != 0)
 	{
+		OnCue.Broadcast(MedXRCue::SettingConfirm);
 		if (UMedXRSessionLogger* Logger = GetLogger())
 		{
 			Logger->LogEvent(TEXT("VentPending"), TEXT("Confirm"), NAME_None, (float)Mask);
@@ -885,6 +897,7 @@ void UVentilatorController::StartScenario(UVentScenarioDefinition* Scenario)
 	{
 		Logger->LogEvent(TEXT("ScenarioStart"), Scenario->Title.ToString());
 	}
+	OnCue.Broadcast(MedXRCue::ScenarioStart);
 	if (State == EVentState::Off)
 	{
 		TryTransition(EVentState::Standby, TEXT("ScenarioStart"));

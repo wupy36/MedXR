@@ -92,6 +92,13 @@ public:
 	FOnVentSilenceChanged OnSilenceChanged;
 
 	/**
+	 * Sound cues (MedXRCue names): breath phase changes, setting confirmed, alarm silenced, circuit connect and
+	 * disconnect, scenario start. Native only (not saved); the ventilator actor plays them at the device.
+	 */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVentCue, FName);
+	FOnVentCue OnCue;
+
+	/**
 	 * When true, dial input (the Adjust* entry points) proposes a change the learner must confirm, like a real
 	 * ventilator. When false, dial input applies immediately. The Set* functions always apply immediately.
 	 */
@@ -312,6 +319,8 @@ private:
 	bool bCurBreathSpont = false;
 	bool bCurBreathTriggered = false;
 	bool bHaveCurBreath = false;
+	/** Inspiration flag of the last simulated sample, for the breath sound cues. */
+	bool bLastInsp = false;
 	/** The last few breaths, oldest first. */
 	TArray<FVentBreathRecord> Breaths;
 	static constexpr int32 BreathsAveraged = 8;

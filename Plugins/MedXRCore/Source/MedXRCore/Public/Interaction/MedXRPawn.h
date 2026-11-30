@@ -112,6 +112,9 @@ private:
 	void HandleInputSourceChanged(UMedXRInteractorComponent* Interactor, FName NewSource);
 
 	void HandleGrabPressed(UMedXRInteractorComponent* Interactor);
+
+	/** Menu open or close cue, chosen by whether the game is paused (the menu pauses it). */
+	void PlayMenuCue() const;
 	void RefreshHandVisuals(UMedXRInteractorComponent* Interactor);
 
 	/**
