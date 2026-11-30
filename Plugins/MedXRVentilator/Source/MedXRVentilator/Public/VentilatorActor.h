@@ -18,13 +18,13 @@ class UVentScenarioDefinition;
 class UVentScreenViewModel;
 
 /**
- * The ventilator station prop: housing, three dials, four buttons and a breathing-circuit connector that snaps into
+ * The ventilator station prop: housing, the adjustment knob, four buttons (Power, Start/Stop, O2 enrichment, Scenario) and a breathing-circuit connector that snaps into
  * a port, plus two MedXRUI panels: the ventilator screen floating behind the device and the guide beside it.
  * Placeholder geometry uses engine basic shapes; swap meshes in a Blueprint child.
  *
- * Dials and the Mode button go through the controller's Adjust* entry points, so with bRequireConfirm they only
- * propose; the learner applies them with Confirm on the screen. Dial labels show the pending values, and Cancel
- * (OnPendingChanged) turns the dials back to the applied values.
+ * The knob adjusts whatever control or alarm limit is selected on the screen (UVentScreenViewModel selection); settings
+ * go through the controller's Adjust* entry points, so with bRequireConfirm they only propose and the learner applies
+ * them with Confirm on the screen. The knob label names the selection, and Cancel (OnPendingChanged) turns the knob back.
  *
  * Owns: wiring inputs (dials/buttons/socket) to the controller, the two panel viewmodels, and keeping labels current.
  * Must not: contain simulation logic (that is UVentilatorController / FLungModel).
@@ -56,7 +56,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|UI", meta = (Units = "cm", ClampMin = "5"))
 	float MountedScreenHeightCm = 34.f;
 
-	/** Push-button colours (Power, Start/Stop, Mode, Scenario). */
+	/** Push-button colours (Power, Start/Stop, O2 enrichment (ModeColor), Scenario). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MedXR|Controls")
 	FLinearColor PowerColor = FLinearColor(0.85f, 0.08f, 0.06f);
 
@@ -84,19 +84,17 @@ protected:
 
 private:
 	UFUNCTION() void HandlePrimaryDial(UMedXRDialComponent* Dial, float Value);
-	UFUNCTION() void HandlePEEPDial(UMedXRDialComponent* Dial, float Value);
-	UFUNCTION() void HandleRateDial(UMedXRDialComponent* Dial, float Value);
+	UFUNCTION() void HandleO2(UMedXRPokeButtonComponent* Button);
+	void HandleAdjustTargetChanged();
 	UFUNCTION() void HandlePower(UMedXRPokeButtonComponent* Button);
 	UFUNCTION() void HandleStartStop(UMedXRPokeButtonComponent* Button);
-	UFUNCTION() void HandleMode(UMedXRPokeButtonComponent* Button);
 	UFUNCTION() void HandleScenario(UMedXRPokeButtonComponent* Button);
 	UFUNCTION() void HandleConnectorSnap(UMedXRGrabbableComponent* Grabbable, bool bSnapped, float PosErrMm, float RotErrDeg);
 	UFUNCTION() void HandleConnectorUnsnap(UMedXRGrabbableComponent* Grabbable);
 	UFUNCTION() void HandlePendingChanged();
 
 	void StartScenario();
-	void ConfigureDials();
-	void ConfigurePrimaryDial();
+	void ConfigureKnob();
 	void RefreshLabels();
 	void TintButtons();
 	/** Attaches the screen to ScreenSocketName and fits it; false (screen left floating) when the housing has no such socket. */
@@ -110,7 +108,7 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "MedXR") TObjectPtr<UStaticMeshComponent> Housing;
 	UPROPERTY(VisibleAnywhere, Category = "MedXR") TObjectPtr<UVentilatorController> Controller;
 
-	/** The ventilator screen (UVentScreen, 1040 px = 104 cm), floating above and behind the housing. */
+	/** The ventilator screen (UVentScreen, G5 layout, 1120 x 680 px), mounted on the housing display (or floating above and behind it without the socket). */
 	UPROPERTY(VisibleAnywhere, Category = "MedXR|UI") TObjectPtr<UMedXRPanelComponent> ScreenPanel;
 
 	/** The guide StepCard (520 px), beside the device. */
@@ -119,16 +117,12 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UVentScreenViewModel> ScreenViewModel;
 	UPROPERTY(Transient) TObjectPtr<UVentGuideViewModel> GuideViewModel;
 
-	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UMedXRDialComponent> PrimaryDial; // Vt (VC) or Pinsp (PC)
-	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UMedXRDialComponent> PEEPDial;
-	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UMedXRDialComponent> RateDial;
+	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UMedXRDialComponent> PrimaryDial; // the knob: adjusts whatever is selected on the screen
 	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UTextRenderComponent> PrimaryLabel;
-	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UTextRenderComponent> PEEPLabel;
-	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UTextRenderComponent> RateLabel;
 
 	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UMedXRPokeButtonComponent> PowerButton;
 	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UMedXRPokeButtonComponent> StartStopButton;
-	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UMedXRPokeButtonComponent> ModeButton;
+	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UMedXRPokeButtonComponent> ModeButton; // O2 enrichment (component name kept for Blueprint children)
 	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UMedXRPokeButtonComponent> ScenarioButton;
 	UPROPERTY(VisibleAnywhere, Category = "MedXR|Controls") TObjectPtr<UTextRenderComponent> ButtonLabels;
 

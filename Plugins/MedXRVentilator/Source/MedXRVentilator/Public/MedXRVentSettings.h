@@ -74,4 +74,21 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Dials")
 	FMedXRDialRange RespRateRange = { 6.f, 35.f, 1.f };
+
+	UPROPERTY(Config, EditAnywhere, Category = "Dials")
+	FMedXRDialRange PressureSupportRange = { 0.f, 35.f, 1.f };
+
+	UPROPERTY(Config, EditAnywhere, Category = "Dials")
+	FMedXRDialRange OxygenRange = { 21.f, 100.f, 1.f };
+
+	UPROPERTY(Config, EditAnywhere, Category = "Dials")
+	FMedXRDialRange InspTimeRange = { 0.3f, 3.f, 0.1f };
+
+	/** Flow trigger, l/min. */
+	UPROPERTY(Config, EditAnywhere, Category = "Dials")
+	FMedXRDialRange FlowTriggerRange = { 0.5f, 15.f, 0.5f };
+
+	/** Expiratory trigger sensitivity, % of peak inspiratory flow. */
+	UPROPERTY(Config, EditAnywhere, Category = "Dials")
+	FMedXRDialRange ETSRange = { 5.f, 70.f, 5.f };
 };

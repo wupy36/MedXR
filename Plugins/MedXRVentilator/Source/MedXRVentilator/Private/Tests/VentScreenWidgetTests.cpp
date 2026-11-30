@@ -16,6 +16,13 @@
 #include "VentilatorController.h"
 #include "Widgets/SWidget.h"
 #include "World/MedXRPanelComponent.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "ImageUtils.h"
+#include "Misc/Paths.h"
+#include "RenderingThread.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Slate/WidgetRenderer.h"
+#include "TextureResource.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -192,6 +199,144 @@ bool FVentActorEditorWorldTest::RunTest(const FString&)
 
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
+	return true;
+}
+
+// Renders the G5 screen with a ventilating controller to Saved/VentScreen/*.png: one image near end-inspiration (lung
+// full) and one at end-expiration, plus a stiff, high-resistance lung and a disconnect. Needs a renderer: skipped
+// under -nullrhi. Run it from the editor: Automation RunTests MedXR.Ventilator.Widgets.RenderG5Screen
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVentRenderG5ScreenTest, "MedXR.Ventilator.Widgets.RenderG5Screen", VentWidgetTests::Flags)
+bool FVentRenderG5ScreenTest::RunTest(const FString&)
+{
+	if (!FApp::CanEverRender() || !FSlateApplication::IsInitialized())
+	{
+		AddInfo(TEXT("No renderer: skipped."));
+		return true;
+	}
+	UWorld* World = VentWidgetTests::FindEditorWorld();
+	if (!TestNotNull(TEXT("a world to own the widgets"), World))
+	{
+		return true;
+	}
+
+	UVentilatorController* C = NewObject<UVentilatorController>(GetTransientPackage());
+	UVentScreenViewModel* VM = NewObject<UVentScreenViewModel>(GetTransientPackage());
+	VM->SetController(C);
+	UVentScreen* Screen = CreateWidget<UVentScreen>(World, UVentScreen::StaticClass());
+	Screen->SetViewModel(VM);
+	TSharedRef<SWidget> Slate = Screen->TakeWidget();
+
+	const FVector2D Size(UVentScreen::WidthPx, UVentScreen::HeightPx);
+	FWidgetRenderer Renderer(true, false);
+	UTextureRenderTarget2D* Target = FWidgetRenderer::CreateTargetFor(Size, TF_Bilinear, true);
+	const FString Dir = FPaths::ProjectSavedDir() / TEXT("VentScreen");
+
+	auto Run = [&](float Seconds)
+	{
+		const float Dt = 1.f / 100.f;
+		for (int32 K = 0; K < FMath::CeilToInt(Seconds / Dt); ++K)
+		{
+			C->AdvanceSimulation(Dt);
+		}
+		VM->Poll(0.f);
+	};
+	// Runs until the cycle is at Phase (0 = breath start) of the current period.
+	auto RunToPhase = [&](float Phase)
+	{
+		const float Period = C->GetSettings().Period_s();
+		const float Now = C->GetLatestSample().T;
+		const float Into = FMath::Fmod(Now, Period);
+		Run(FMath::Fmod(Phase * Period - Into + 2.f * Period, Period) + 0.01f);
+	};
+	auto Shot = [&](const TCHAR* Name)
+	{
+		Slate->SlatePrepass(1.f);
+		Renderer.DrawWidget(Target, Slate, Size, 0.f);
+		FlushRenderingCommands();
+		TArray<FColor> Pixels;
+		FTextureRenderTargetResource* Res = Target->GameThread_GetRenderTargetResource();
+		if (!TestTrue(TEXT("read pixels"), Res && Res->ReadPixels(Pixels)))
+		{
+			return;
+		}
+		for (FColor& P : Pixels)
+		{
+			P.A = 255;
+		}
+		const FString File = Dir / FString(Name) + TEXT(".png");
+		TestTrue(*FString::Printf(TEXT("saved %s"), *File), FImageUtils::SaveImageByExtension(*File, FImageView(Pixels.GetData(), Target->SizeX, Target->SizeY)));
+		AddInfo(FString::Printf(TEXT("wrote %s"), *File));
+	};
+
+	Shot(TEXT("0_off"));
+	C->TogglePower();
+	VM->Poll(0.f);
+	Shot(TEXT("1_standby"));
+
+	C->AdjustTidalVolume(420.f);
+	C->AdjustPEEP(8.f);
+	VM->Poll(0.f);
+	Shot(TEXT("2_pending"));
+	VM->Confirm();
+	C->ToggleVentilation();
+	Run(7.f);
+	const float TiFraction = C->GetSettings().EffectiveInspTime_s() / C->GetSettings().Period_s();
+	RunToPhase(TiFraction * 0.95f);
+	Shot(TEXT("3_inspiration"));
+	RunToPhase(0.97f);
+	Shot(TEXT("4_expiration"));
+
+	C->SetCompliance(20.f);
+	C->SetResistance(25.f);
+	Run(7.f);
+	RunToPhase(TiFraction * 0.95f);
+	Shot(TEXT("5_stiff_lung"));
+
+	C->SetCircuitConnected(false);
+	Run(10.f); // a couple of breaths, so the disconnect alarm is up
+	Shot(TEXT("6_disconnect"));
+
+	// G5 steps 2-3: windows, the adjust panel with a typed entry, Vent Status and loops, a breathing patient in SPONT.
+	C->SetCircuitConnected(true);
+	C->SetCompliance(50.f);
+	C->SetResistance(10.f);
+	Run(8.f);
+	VM->ToggleWindow(EVentWindow::Controls);
+	VM->SelectItem(VentItem::FromSetting(EVentSetting::Oxygen));
+	VM->PressKey(6);
+	VM->PressKey(0);
+	VM->Poll(0.f);
+	Shot(TEXT("7_controls_keypad"));
+	VM->PressKey(VentKey::Enter);
+	VM->ClearSelection();
+	VM->ToggleWindow(EVentWindow::Alarms);
+	VM->SelectItem(VentItem::FromLimit(EVentAlarmLimit::PressureHigh));
+	VM->Poll(0.f);
+	Shot(TEXT("8_alarm_limits"));
+	VM->ClearSelection();
+	VM->ToggleWindow(EVentWindow::Modes);
+	VM->SelectMode(EVentMode::PSIMV);
+	VM->Poll(0.f);
+	Shot(TEXT("9_modes"));
+	VM->Cancel();
+	VM->CloseWindow();
+	VM->ChooseLowerLeft(EVentLowerLeft::VentStatus);
+	VM->ChooseLowerRight(EVentLowerRight::PVLoop);
+	Run(10.f);
+	RunToPhase(0.9f);
+	Shot(TEXT("10_status_pvloop"));
+
+	C->SetVentMode(EVentMode::SPONT);
+	C->SetPatientEffort(18.f, 6.f);
+	VM->ChooseLowerLeft(EVentLowerLeft::DynamicLung);
+	VM->ChooseLowerRight(EVentLowerRight::FVLoop);
+	Run(20.f);
+	Shot(TEXT("11_spont_fvloop"));
+	VM->ToggleWindow(EVentWindow::Events);
+	VM->Poll(0.f);
+	Shot(TEXT("12_events"));
+
+	VM->DeinitializeViewModel();
 	return true;
 }
 

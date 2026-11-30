@@ -17,6 +17,8 @@ enum class EMedXRWaveChannel : uint8
 	Pressure,
 	/** Flow (L/min). Cyan trace, bipolar around zero. */
 	Flow,
+	/** Volume (mL). Bone trace, baseline at zero. */
+	Volume,
 };
 
 /** One channel's trace for the graph. */

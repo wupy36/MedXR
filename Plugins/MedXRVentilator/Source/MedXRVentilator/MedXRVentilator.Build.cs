@@ -29,6 +29,9 @@ public class MedXRVentilator : ModuleRules
 			"Slate",
 			"SlateCore",
 			"CableComponent",
+			// Tests: render the screen to a PNG (WidgetRenderer, FlushRenderingCommands, image export).
+			"RenderCore",
+			"ImageCore",
 		});
 	}
 }

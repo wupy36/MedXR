@@ -11,6 +11,8 @@ enum class EVentScenarioEventType : uint8
 	SetResistance      UMETA(ToolTip = "Value = new resistance, cmH2O/(L/s)"),
 	SetLeakFraction    UMETA(ToolTip = "Value = 0..1 of inspiratory flow lost"),
 	DisconnectCircuit  UMETA(ToolTip = "Pops the breathing circuit off the ventilator"),
+	SetSpontaneousRate UMETA(ToolTip = "Value = the patient's own breathing rate, b/min (0 = none). Uses 5 cmH2O effort if none is set"),
+	SetPatientEffort   UMETA(ToolTip = "Value = peak inspiratory muscle pressure, cmH2O (0 = none)"),
 };
 
 UENUM(BlueprintType)
@@ -27,6 +29,8 @@ enum class EVentLearnerAction : uint8
 	DecreaseRate,
 	SwitchMode,
 	ReconnectCircuit,
+	IncreaseOxygen,
+	DecreaseOxygen,
 };
 
 USTRUCT(BlueprintType)

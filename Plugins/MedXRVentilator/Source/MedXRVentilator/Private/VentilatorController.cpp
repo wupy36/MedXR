@@ -4,12 +4,101 @@
 #include "MedXRVentilator.h"
 #include "Telemetry/MedXRSessionLogger.h"
 
+#define LOCTEXT_NAMESPACE "VentController"
+
 namespace VentClamp
 {
-	// Shared by Set* and Propose* so a proposed value is exactly what confirming will apply.
-	float TidalVolume(float mL)     { return FMath::Max(0.f, mL); }
-	float Pressure(float cmH2O)     { return FMath::Max(0.f, cmH2O); }
-	float RespRate(float bpm)       { return FMath::Clamp(bpm, 1.f, 80.f); }
+	// Shared by Apply and Propose so a proposed value is exactly what confirming will apply.
+	float Setting(EVentSetting S, float V)
+	{
+		switch (S)
+		{
+		case EVentSetting::TidalVolume:     return FMath::Max(0.f, V);
+		case EVentSetting::InspPressure:
+		case EVentSetting::PEEP:            return FMath::Max(0.f, V);
+		case EVentSetting::PressureSupport: return FMath::Clamp(V, 0.f, 60.f);
+		case EVentSetting::RespRate:        return FMath::Clamp(V, 1.f, 80.f);
+		case EVentSetting::Oxygen:          return FMath::Clamp(V, 21.f, 100.f);
+		case EVentSetting::InspTime:        return FMath::Clamp(V, 0.1f, 10.f);
+		case EVentSetting::FlowTrigger:     return FMath::Clamp(V, 0.1f, 20.f);
+		case EVentSetting::ETS:             default: return FMath::Clamp(V, 1.f, 90.f);
+		}
+	}
+
+	const TCHAR* LogName(EVentSetting S)
+	{
+		switch (S)
+		{
+		case EVentSetting::TidalVolume:     return TEXT("TidalVolume_mL");
+		case EVentSetting::InspPressure:    return TEXT("InspPressure_cmH2O");
+		case EVentSetting::PressureSupport: return TEXT("PressureSupport_cmH2O");
+		case EVentSetting::RespRate:        return TEXT("RespRate_bpm");
+		case EVentSetting::PEEP:            return TEXT("PEEP_cmH2O");
+		case EVentSetting::Oxygen:          return TEXT("Oxygen_pct");
+		case EVentSetting::InspTime:        return TEXT("InspTime_s");
+		case EVentSetting::FlowTrigger:     return TEXT("FlowTrigger_L_min");
+		case EVentSetting::ETS:             default: return TEXT("ETS_pct");
+		}
+	}
+
+	/** G5 name and unit, for the Events window. */
+	FText EventName(EVentSetting S)
+	{
+		switch (S)
+		{
+		case EVentSetting::TidalVolume:     return LOCTEXT("EvVt", "Vt");
+		case EVentSetting::InspPressure:    return LOCTEXT("EvPcontrol", "Pcontrol");
+		case EVentSetting::PressureSupport: return LOCTEXT("EvPsupport", "Psupport");
+		case EVentSetting::RespRate:        return LOCTEXT("EvRate", "Rate");
+		case EVentSetting::PEEP:            return LOCTEXT("EvPEEP", "PEEP/CPAP");
+		case EVentSetting::Oxygen:          return LOCTEXT("EvOxygen", "Oxygen");
+		case EVentSetting::InspTime:        return LOCTEXT("EvTI", "TI");
+		case EVentSetting::FlowTrigger:     return LOCTEXT("EvTrigger", "Flowtrigger");
+		case EVentSetting::ETS:             default: return LOCTEXT("EvETS", "ETS");
+		}
+	}
+
+	FText AlarmName(EVentAlarm A)
+	{
+		switch (A)
+		{
+		case EVentAlarm::Disconnect:       return LOCTEXT("AlDisconnect", "Disconnection");
+		case EVentAlarm::HighPressure:     return LOCTEXT("AlHighP", "High pressure");
+		case EVentAlarm::LowPressure:      return LOCTEXT("AlLowP", "Low pressure");
+		case EVentAlarm::LowTidalVolume:   return LOCTEXT("AlLowVt", "Low tidal volume");
+		case EVentAlarm::HighTidalVolume:  return LOCTEXT("AlHighVt", "High tidal volume");
+		case EVentAlarm::Apnea:            return LOCTEXT("AlApnea", "Apnea");
+		case EVentAlarm::LowMinuteVolume:  return LOCTEXT("AlLowMV", "Low minute volume");
+		case EVentAlarm::HighMinuteVolume: return LOCTEXT("AlHighMV", "High minute volume");
+		case EVentAlarm::HighRate:         return LOCTEXT("AlHighF", "High frequency");
+		case EVentAlarm::LowRate:          return LOCTEXT("AlLowF", "Low frequency");
+		default:                           return FText::GetEmpty();
+		}
+	}
+
+	FText ModeName(EVentMode M)
+	{
+		switch (M)
+		{
+		case EVentMode::VolumeControl:   return LOCTEXT("MdSCMV", "(S)CMV");
+		case EVentMode::PressureControl: return LOCTEXT("MdPCMV", "P-CMV");
+		case EVentMode::SIMV:            return LOCTEXT("MdSIMV", "SIMV");
+		case EVentMode::PSIMV:           return LOCTEXT("MdPSIMV", "P-SIMV");
+		case EVentMode::SPONT:           default: return LOCTEXT("MdSPONT", "SPONT");
+		}
+	}
+
+	FText Num(float V)
+	{
+		FNumberFormattingOptions Opt;
+		Opt.SetMaximumFractionalDigits(FMath::IsNearlyEqual(V, FMath::RoundToFloat(V), 0.001f) ? 0 : 1).SetUseGrouping(false);
+		return FText::AsNumber(V, &Opt);
+	}
+
+	const EVentAlarm AllAlarms[] = {
+		EVentAlarm::Disconnect, EVentAlarm::Apnea, EVentAlarm::HighPressure, EVentAlarm::LowMinuteVolume, EVentAlarm::LowTidalVolume,
+		EVentAlarm::LowPressure, EVentAlarm::HighMinuteVolume, EVentAlarm::HighTidalVolume, EVentAlarm::HighRate, EVentAlarm::LowRate,
+	};
 }
 
 UVentilatorController::UVentilatorController()
@@ -71,6 +160,22 @@ void UVentilatorController::AdvanceSimulation(float DeltaTime)
 		SetSilenceRemaining(FMath::Max(0.f, SilenceRemaining - DeltaTime));
 	}
 
+	if (State != EVentState::Off)
+	{
+		OperatingTime += DeltaTime;
+		if (IsO2Enrichment())
+		{
+			O2EnrichRemaining = FMath::Max(0.f, O2EnrichRemaining - DeltaTime);
+			if (!IsO2Enrichment())
+			{
+				AddEvent(LOCTEXT("O2EnrichEnd", "O2 enrichment ended"));
+			}
+		}
+		// The oxygen cell sees the delivered gas with a few seconds' lag.
+		const float Target = IsO2Enrichment() ? 100.f : Model.Set.Oxygen_pct;
+		MeasuredOxygen += (Target - MeasuredOxygen) * (1.f - FMath::Exp(-DeltaTime / 6.f));
+	}
+
 	if (State != EVentState::Ventilating && State != EVentState::Alarm)
 	{
 		return;
@@ -86,14 +191,116 @@ void UVentilatorController::AdvanceSimulation(float DeltaTime)
 		Head = (Head + 1) % Samples.Num();
 		NumValid = FMath::Min(NumValid + 1, Samples.Num());
 		Tracker.Accumulate(Latest);
+		if (Latest.bBreathStart)
+		{
+			if (bHaveCurBreath)
+			{
+				FVentBreathRecord& B = Breaths.AddDefaulted_GetRef();
+				B.Start = CurBreathStart;
+				B.Duration = Latest.T - CurBreathStart;
+				B.ExhaledVt_mL = Tracker.LastExhaledVt_mL;
+				B.PeakPaw_cmH2O = Tracker.LastPeakPaw;
+				B.bSpontaneous = bCurBreathSpont;
+				B.bTriggered = bCurBreathTriggered;
+				if (Breaths.Num() > BreathsAveraged)
+				{
+					Breaths.RemoveAt(0);
+				}
+			}
+			bHaveCurBreath = true;
+			CurBreathStart = Latest.T;
+			LastBreathStart = Latest.T;
+			bCurBreathSpont = Latest.bSpontaneous;
+			bCurBreathTriggered = Latest.bTriggered;
+		}
 		Accum -= SimDt;
 	}
 
-	if (Tracker.ConsumeBreathEnd())
+	const bool bBreathEnded = Tracker.ConsumeBreathEnd();
+	const bool bApnea = SimTime - LastBreathStart > Limits.ApneaTime_s;
+	if (bBreathEnded || bApnea != bApneaActive)
 	{
+		bApneaActive = bApnea;
 		EvaluateAlarms();
 	}
 	UpdateScenario();
+}
+
+void UVentilatorController::ResetBreathStats()
+{
+	Breaths.Reset();
+	bHaveCurBreath = false;
+	bApneaActive = false;
+	LastBreathStart = SimTime;
+	CurBreathStart = SimTime;
+}
+
+float UVentilatorController::BreathStatsSpan() const
+{
+	float Sum = 0.f;
+	for (const FVentBreathRecord& B : Breaths)
+	{
+		Sum += B.Duration;
+	}
+	if (Breaths.Num() == 0 || Sum <= 0.f)
+	{
+		return 0.f;
+	}
+	// A breath running longer than the average (apnea, a slow patient) stretches the window, so the rate falls.
+	const float Running = SimTime - CurBreathStart;
+	return Sum + FMath::Max(0.f, Running - Sum / Breaths.Num());
+}
+
+float UVentilatorController::GetMeasuredRate() const
+{
+	const float Span = BreathStatsSpan();
+	return Span > 0.f ? 60.f * Breaths.Num() / Span : 0.f;
+}
+
+float UVentilatorController::GetMeasuredSpontRate() const
+{
+	const float Span = BreathStatsSpan();
+	int32 N = 0;
+	for (const FVentBreathRecord& B : Breaths)
+	{
+		N += B.bSpontaneous ? 1 : 0;
+	}
+	return Span > 0.f ? 60.f * N / Span : 0.f;
+}
+
+float UVentilatorController::GetMeasuredMinuteVolume() const
+{
+	const float Span = BreathStatsSpan();
+	float Sum = 0.f;
+	for (const FVentBreathRecord& B : Breaths)
+	{
+		Sum += B.ExhaledVt_mL;
+	}
+	return Span > 0.f ? Sum * 0.001f * 60.f / Span : 0.f;
+}
+
+float UVentilatorController::GetMeasuredSpontMinuteVolume() const
+{
+	const float Span = BreathStatsSpan();
+	float Sum = 0.f;
+	for (const FVentBreathRecord& B : Breaths)
+	{
+		Sum += B.bSpontaneous ? B.ExhaledVt_mL : 0.f;
+	}
+	return Span > 0.f ? Sum * 0.001f * 60.f / Span : 0.f;
+}
+
+void UVentilatorController::AddEvent(const FText& Text, EVentAlarmPriority Priority)
+{
+	FVentEventEntry& E = EventLog.AddDefaulted_GetRef();
+	E.Time = OperatingTime;
+	E.Text = Text;
+	E.Priority = Priority;
+	if (EventLog.Num() > MaxEvents)
+	{
+		EventLog.RemoveAt(0);
+	}
+	++EventLogRevision;
 }
 
 void UVentilatorController::ForEachSample(TFunctionRef<void(const FVentSample&)> Visitor) const
@@ -146,10 +353,29 @@ bool UVentilatorController::TryTransition(EVentState To, FName Reason)
 			OnAlarmsChanged.Broadcast(0);
 		}
 		SetSilenceRemaining(0.f); // stopping resets the alarm system, mute included
+		bApneaActive = false;
 	}
 	if (From == EVentState::Standby && To == EVentState::Ventilating)
 	{
 		Tracker = FVentAlarmTracker();
+		Model.bStarted = false; // a fresh breath on start
+		ResetBreathStats();
+		AddEvent(LOCTEXT("EvStart", "Ventilation started"));
+	}
+	else if (To == EVentState::Standby && From != EVentState::Off)
+	{
+		AddEvent(LOCTEXT("EvStandby", "Standby: ventilation stopped"));
+	}
+	else if (From == EVentState::Off && To == EVentState::Standby)
+	{
+		OperatingTime = 0.f;
+		AddEvent(LOCTEXT("EvPowerOn", "Power on: self-test passed"));
+	}
+	if (To == EVentState::Off)
+	{
+		O2EnrichRemaining = 0.f;
+		MeasuredOxygen = 21.f;
+		AddEvent(LOCTEXT("EvPowerOff", "Power off"));
 	}
 
 	UE_LOG(LogMedXRVent, Log, TEXT("Vent state %s -> %s (%s)"), *StaticEnum<EVentState>()->GetNameStringByValue((int64)From),
@@ -196,11 +422,38 @@ void UVentilatorController::ToggleVentilation()
 
 void UVentilatorController::EvaluateAlarms()
 {
-	const float ExpectedVt = Model.Set.Mode == EVentMode::VolumeControl
-		? Model.Set.TidalVolume_mL
-		: ReferenceCompliance * Model.Set.InspPressure_cmH2O;
+	EVentAlarm NewAlarms = EVentAlarm::None;
+	if (Breaths.Num() > 0)
+	{
+		// Per breath: the last breath's peak pressure and exhaled volume, against what that kind of breath should give.
+		const FVentBreathRecord& Last = Breaths.Last();
+		const EVentMode Mode = Model.Set.Mode;
+		float ExpectedVt;
+		if (Last.bSpontaneous)
+		{
+			ExpectedVt = ReferenceCompliance * Model.Set.PressureSupport_cmH2O;
+		}
+		else
+		{
+			ExpectedVt = VentMode::IsVolume(Mode) ? Model.Set.TidalVolume_mL : ReferenceCompliance * Model.Set.InspPressure_cmH2O;
+		}
+		NewAlarms |= Tracker.Evaluate(Limits, Model.Set, ExpectedVt);
 
-	const EVentAlarm NewAlarms = Tracker.Evaluate(Limits, Model.Set, ExpectedVt);
+		// Averaged: frequency and minute volume, once there are two breaths to average.
+		if (Breaths.Num() >= 2)
+		{
+			const float F = GetMeasuredRate();
+			const float MV = GetMeasuredMinuteVolume();
+			if (F > Limits.HighRate_bpm)            NewAlarms |= EVentAlarm::HighRate;
+			if (F < Limits.LowRate_bpm)             NewAlarms |= EVentAlarm::LowRate;
+			if (MV > Limits.HighMinuteVolume_L_min) NewAlarms |= EVentAlarm::HighMinuteVolume;
+			if (MV < Limits.LowMinuteVolume_L_min)  NewAlarms |= EVentAlarm::LowMinuteVolume;
+		}
+	}
+	if (bApneaActive)
+	{
+		NewAlarms |= EVentAlarm::Apnea;
+	}
 	if (NewAlarms == ActiveAlarms)
 	{
 		return;
@@ -210,24 +463,20 @@ void UVentilatorController::EvaluateAlarms()
 	const EVentAlarm Cleared = ActiveAlarms & ~NewAlarms;
 	ActiveAlarms = NewAlarms;
 
-	if (UMedXRSessionLogger* Logger = GetLogger())
+	UMedXRSessionLogger* Logger = GetLogger();
+	for (const EVentAlarm A : VentClamp::AllAlarms)
 	{
-		auto LogBits = [Logger, this](EVentAlarm Bits, const TCHAR* Type)
+		const FText Name = VentClamp::AlarmName(A);
+		if (EnumHasAnyFlags(Raised, A))
 		{
-			static const TPair<EVentAlarm, const TCHAR*> Names[] = {
-				{ EVentAlarm::Disconnect, TEXT("Disconnect") }, { EVentAlarm::LowPressure, TEXT("LowPressure") },
-				{ EVentAlarm::HighPressure, TEXT("HighPressure") }, { EVentAlarm::LowTidalVolume, TEXT("LowTidalVolume") },
-			};
-			for (const auto& N : Names)
-			{
-				if (EnumHasAnyFlags(Bits, N.Key))
-				{
-					Logger->LogEvent(Type, N.Value, NAME_None, Tracker.LastPeakPaw, Tracker.LastExhaledVt_mL);
-				}
-			}
-		};
-		LogBits(Raised, TEXT("AlarmRaised"));
-		LogBits(Cleared, TEXT("AlarmCleared"));
+			AddEvent(FText::Format(LOCTEXT("EvAlarmOn", "Alarm: {0}"), Name), GetAlarmPriority(A));
+			if (Logger) Logger->LogEvent(TEXT("AlarmRaised"), Name.ToString(), NAME_None, Tracker.LastPeakPaw, Tracker.LastExhaledVt_mL);
+		}
+		if (EnumHasAnyFlags(Cleared, A))
+		{
+			AddEvent(FText::Format(LOCTEXT("EvAlarmOff", "Alarm cleared: {0}"), Name));
+			if (Logger) Logger->LogEvent(TEXT("AlarmCleared"), Name.ToString(), NAME_None, Tracker.LastPeakPaw, Tracker.LastExhaledVt_mL);
+		}
 	}
 
 	// A condition that was not active when the learner pressed Silence must be heard. Alarms have no hysteresis
@@ -235,7 +484,7 @@ void UVentilatorController::EvaluateAlarms()
 	if (IsSilenced() && (Raised & ~SilencedMask) != EVentAlarm::None)
 	{
 		SetSilenceRemaining(0.f);
-		if (UMedXRSessionLogger* Logger = GetLogger())
+		if (Logger)
 		{
 			Logger->LogEvent(TEXT("AlarmSilence"), TEXT("BrokenByNewAlarm"));
 		}
@@ -276,6 +525,7 @@ void UVentilatorController::SilenceAlarms(float Seconds)
 	{
 		SilencedMask = EVentAlarm::None;
 	}
+	AddEvent(LOCTEXT("EvSilence", "Alarm silence"));
 	OnSilenceChanged.Broadcast(IsSilenced()); // always, so a restarted countdown refreshes the UI
 	if (UMedXRSessionLogger* Logger = GetLogger())
 	{
@@ -285,11 +535,11 @@ void UVentilatorController::SilenceAlarms(float Seconds)
 
 EVentAlarmPriority UVentilatorController::GetAlarmPriority(EVentAlarm Alarms)
 {
-	if (EnumHasAnyFlags(Alarms, EVentAlarm::Disconnect | EVentAlarm::HighPressure))
+	if (EnumHasAnyFlags(Alarms, EVentAlarm::Disconnect | EVentAlarm::HighPressure | EVentAlarm::Apnea | EVentAlarm::LowMinuteVolume))
 	{
 		return EVentAlarmPriority::High;
 	}
-	if (EnumHasAnyFlags(Alarms, EVentAlarm::LowTidalVolume | EVentAlarm::LowPressure))
+	if (Alarms != EVentAlarm::None)
 	{
 		return EVentAlarmPriority::Medium;
 	}
@@ -298,7 +548,7 @@ EVentAlarmPriority UVentilatorController::GetAlarmPriority(EVentAlarm Alarms)
 
 EVentAlarmPriority UVentilatorController::GetAlarmPriorityForMask(int32 AlarmMask)
 {
-	return GetAlarmPriority(static_cast<EVentAlarm>(static_cast<uint8>(AlarmMask)));
+	return GetAlarmPriority(static_cast<EVentAlarm>(static_cast<uint16>(AlarmMask)));
 }
 
 EVentAlarmPriority UVentilatorController::GetHighestAlarmPriority() const
@@ -309,6 +559,42 @@ EVentAlarmPriority UVentilatorController::GetHighestAlarmPriority() const
 		return EVentAlarmPriority::Low; // advisory: powered but not ventilating
 	}
 	return P;
+}
+
+void UVentilatorController::SetAlarmLimit(EVentAlarmLimit L, float Value)
+{
+	const FMedXRDialRange R = GetAlarmLimitRange(L);
+	const float V = FMath::Clamp(Value, R.Min, R.Max);
+	if (Limits.Value(L) == V)
+	{
+		return;
+	}
+	Limits.Value(L) = V;
+	static const TCHAR* Names[] = { TEXT("Pressure low"), TEXT("Pressure high"), TEXT("Vt low"), TEXT("Vt high"), TEXT("ExpMinVol low"),
+		TEXT("ExpMinVol high"), TEXT("fTotal low"), TEXT("fTotal high"), TEXT("Apnea time") };
+	const TCHAR* Name = Names[FMath::Clamp(static_cast<int32>(L), 0, UE_ARRAY_COUNT(Names) - 1)];
+	AddEvent(FText::Format(LOCTEXT("EvLimit", "Alarm limit {0}: {1}"), FText::FromString(Name), VentClamp::Num(V)));
+	LogSetting(*FString::Printf(TEXT("AlarmLimit %s"), Name), V);
+	if (State == EVentState::Ventilating || State == EVentState::Alarm)
+	{
+		EvaluateAlarms(); // a limit moved past the current value shows at once
+	}
+}
+
+FMedXRDialRange UVentilatorController::GetAlarmLimitRange(EVentAlarmLimit L)
+{
+	switch (L)
+	{
+	case EVentAlarmLimit::PressureLow:  return { 2.f, 40.f, 1.f };
+	case EVentAlarmLimit::PressureHigh: return { 15.f, 70.f, 1.f };
+	case EVentAlarmLimit::VtLow:        return { 50.f, 1000.f, 10.f };
+	case EVentAlarmLimit::VtHigh:       return { 200.f, 2000.f, 10.f };
+	case EVentAlarmLimit::MinVolLow:    return { 0.5f, 20.f, 0.1f };
+	case EVentAlarmLimit::MinVolHigh:   return { 2.f, 40.f, 0.5f };
+	case EVentAlarmLimit::RateLow:      return { 2.f, 60.f, 1.f };
+	case EVentAlarmLimit::RateHigh:     return { 10.f, 80.f, 1.f };
+	case EVentAlarmLimit::ApneaTime:    default: return { 15.f, 60.f, 5.f };
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -322,48 +608,66 @@ void UVentilatorController::LogSetting(const TCHAR* Name, float Value)
 	}
 }
 
-void UVentilatorController::SetPressureControl(bool bPressureControl)
+FMedXRDialRange UVentilatorController::GetSettingRange(EVentSetting S)
 {
-	const EVentMode NewMode = bPressureControl ? EVentMode::PressureControl : EVentMode::VolumeControl;
-	if (NewMode != Model.Set.Mode)
+	const UMedXRVentSettings* D = GetDefault<UMedXRVentSettings>();
+	switch (S)
 	{
-		Model.Set.Mode = NewMode;
-		LogSetting(bPressureControl ? TEXT("Mode=PC") : TEXT("Mode=VC"), 0.f);
+	case EVentSetting::TidalVolume:     return D->TidalVolumeRange;
+	case EVentSetting::InspPressure:    return D->InspPressureRange;
+	case EVentSetting::PressureSupport: return D->PressureSupportRange;
+	case EVentSetting::RespRate:        return D->RespRateRange;
+	case EVentSetting::PEEP:            return D->PEEPRange;
+	case EVentSetting::Oxygen:          return D->OxygenRange;
+	case EVentSetting::InspTime:        return D->InspTimeRange;
+	case EVentSetting::FlowTrigger:     return D->FlowTriggerRange;
+	case EVentSetting::ETS:             default: return D->ETSRange;
+	}
+}
+
+void UVentilatorController::SetVentMode(EVentMode Mode)
+{
+	if (Mode != Model.Set.Mode)
+	{
+		AddEvent(FText::Format(LOCTEXT("EvMode", "Mode: {0} -> {1}"), VentClamp::ModeName(Model.Set.Mode), VentClamp::ModeName(Mode)));
+		Model.Set.Mode = Mode;
+		LogSetting(*FString::Printf(TEXT("Mode=%s"), *VentClamp::ModeName(Mode).ToString()), 0.f);
 		RecordLearnerAction(EVentLearnerAction::SwitchMode);
 	}
 }
 
-void UVentilatorController::SetTidalVolume(float mL)
+void UVentilatorController::SetPressureControl(bool bPressureControl)
 {
-	const float Old = Model.Set.TidalVolume_mL;
-	Model.Set.TidalVolume_mL = VentClamp::TidalVolume(mL);
-	LogSetting(TEXT("TidalVolume_mL"), Model.Set.TidalVolume_mL);
-	if (mL != Old) RecordLearnerAction(mL > Old ? EVentLearnerAction::IncreaseTidalVolume : EVentLearnerAction::DecreaseTidalVolume);
+	SetVentMode(bPressureControl ? EVentMode::PressureControl : EVentMode::VolumeControl);
 }
 
-void UVentilatorController::SetInspPressure(float cmH2O)
+void UVentilatorController::ApplySetting(EVentSetting S, float Value)
 {
-	const float Old = Model.Set.InspPressure_cmH2O;
-	Model.Set.InspPressure_cmH2O = VentClamp::Pressure(cmH2O);
-	LogSetting(TEXT("InspPressure_cmH2O"), Model.Set.InspPressure_cmH2O);
-	if (cmH2O != Old) RecordLearnerAction(cmH2O > Old ? EVentLearnerAction::IncreaseInspPressure : EVentLearnerAction::DecreaseInspPressure);
+	const float Old = Model.Set.Value(S);
+	const float New = VentClamp::Setting(S, Value);
+	Model.Set.Value(S) = New;
+	LogSetting(VentClamp::LogName(S), New);
+	if (New == Old)
+	{
+		return;
+	}
+	AddEvent(FText::Format(LOCTEXT("EvSetting", "{0}: {1} -> {2}"), VentClamp::EventName(S), VentClamp::Num(Old), VentClamp::Num(New)));
+	const bool bUp = New > Old;
+	switch (S)
+	{
+	case EVentSetting::TidalVolume:  RecordLearnerAction(bUp ? EVentLearnerAction::IncreaseTidalVolume : EVentLearnerAction::DecreaseTidalVolume); break;
+	case EVentSetting::InspPressure: RecordLearnerAction(bUp ? EVentLearnerAction::IncreaseInspPressure : EVentLearnerAction::DecreaseInspPressure); break;
+	case EVentSetting::PEEP:         RecordLearnerAction(bUp ? EVentLearnerAction::IncreasePEEP : EVentLearnerAction::DecreasePEEP); break;
+	case EVentSetting::RespRate:     RecordLearnerAction(bUp ? EVentLearnerAction::IncreaseRate : EVentLearnerAction::DecreaseRate); break;
+	case EVentSetting::Oxygen:       RecordLearnerAction(bUp ? EVentLearnerAction::IncreaseOxygen : EVentLearnerAction::DecreaseOxygen); break;
+	default: break;
+	}
 }
 
-void UVentilatorController::SetPEEP(float cmH2O)
-{
-	const float Old = Model.Set.PEEP_cmH2O;
-	Model.Set.PEEP_cmH2O = VentClamp::Pressure(cmH2O);
-	LogSetting(TEXT("PEEP_cmH2O"), Model.Set.PEEP_cmH2O);
-	if (cmH2O != Old) RecordLearnerAction(cmH2O > Old ? EVentLearnerAction::IncreasePEEP : EVentLearnerAction::DecreasePEEP);
-}
-
-void UVentilatorController::SetRespRate(float bpm)
-{
-	const float Old = Model.Set.RespRate_bpm;
-	Model.Set.RespRate_bpm = VentClamp::RespRate(bpm);
-	LogSetting(TEXT("RespRate_bpm"), Model.Set.RespRate_bpm);
-	if (bpm != Old) RecordLearnerAction(bpm > Old ? EVentLearnerAction::IncreaseRate : EVentLearnerAction::DecreaseRate);
-}
+void UVentilatorController::SetTidalVolume(float mL)     { ApplySetting(EVentSetting::TidalVolume, mL); }
+void UVentilatorController::SetInspPressure(float cmH2O) { ApplySetting(EVentSetting::InspPressure, cmH2O); }
+void UVentilatorController::SetPEEP(float cmH2O)         { ApplySetting(EVentSetting::PEEP, cmH2O); }
+void UVentilatorController::SetRespRate(float bpm)       { ApplySetting(EVentSetting::RespRate, bpm); }
 
 void UVentilatorController::SetCircuitConnected(bool bConnected)
 {
@@ -373,6 +677,7 @@ void UVentilatorController::SetCircuitConnected(bool bConnected)
 	}
 	Model.bCircuitConnected = bConnected;
 	Tracker.ResetCurrentBreath(); // so the alarm reflects the disconnect within one breath
+	AddEvent(bConnected ? LOCTEXT("EvConnected", "Circuit connected") : LOCTEXT("EvDisconnected", "Circuit disconnected"));
 
 	if (UMedXRSessionLogger* Logger = GetLogger())
 	{
@@ -399,89 +704,108 @@ void UVentilatorController::SetLeakFraction(float Fraction)
 	Model.Lung.LeakFraction = FMath::Clamp(Fraction, 0.f, 1.f);
 }
 
+void UVentilatorController::SetPatientEffort(float SpontRate_bpm, float Effort_cmH2O)
+{
+	Model.Lung.SpontRate_bpm = FMath::Clamp(SpontRate_bpm, 0.f, 60.f);
+	Model.Lung.Effort_cmH2O = FMath::Clamp(Effort_cmH2O, 0.f, 30.f);
+	if (UMedXRSessionLogger* Logger = GetLogger())
+	{
+		Logger->LogEvent(TEXT("PatientEffort"), TEXT("Set"), NAME_None, Model.Lung.SpontRate_bpm, Model.Lung.Effort_cmH2O);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Tools and additions
+
+void UVentilatorController::ToggleO2Enrichment(float Seconds)
+{
+	if (State == EVentState::Off)
+	{
+		return;
+	}
+	O2EnrichRemaining = IsO2Enrichment() ? 0.f : FMath::Max(0.f, Seconds);
+	AddEvent(IsO2Enrichment() ? LOCTEXT("EvO2On", "O2 enrichment started (100%)") : LOCTEXT("EvO2Off", "O2 enrichment stopped"));
+	LogSetting(TEXT("O2Enrichment"), O2EnrichRemaining);
+}
+
+void UVentilatorController::ManualBreath()
+{
+	if (State != EVentState::Ventilating && State != EVentState::Alarm)
+	{
+		return;
+	}
+	Model.RequestManualBreath();
+	AddEvent(LOCTEXT("EvManual", "Manual breath"));
+	LogSetting(TEXT("ManualBreath"), 1.f);
+}
+
+void UVentilatorController::SetSigh(bool bOn)
+{
+	if (Model.Set.bSigh != bOn)
+	{
+		Model.Set.bSigh = bOn;
+		AddEvent(bOn ? LOCTEXT("EvSighOn", "Sigh on") : LOCTEXT("EvSighOff", "Sigh off"));
+		LogSetting(TEXT("Sigh"), bOn ? 1.f : 0.f);
+	}
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Pending settings
 
-void UVentilatorController::MarkPending(EPendingField F)
+// Each Propose clears its field instead when the proposal equals the applied value, so "pending" always means "will change".
+void UVentilatorController::ProposeVentMode(EVentMode Mode)
 {
-	PendingMask |= static_cast<uint8>(F);
+	PendingSet.Mode = Mode;
+	if (Mode == Model.Set.Mode)
+	{
+		PendingMask &= ~ModeBit;
+	}
+	else
+	{
+		PendingMask |= ModeBit;
+	}
 	OnPendingChanged.Broadcast();
 }
 
-// Each Propose* clears its field instead when the proposal equals the applied value, so "pending" always means "will change".
-void UVentilatorController::ProposeMode(bool bPressureControl)
+void UVentilatorController::ProposeSetting(EVentSetting S, float Value)
 {
-	PendingSet.Mode = bPressureControl ? EVentMode::PressureControl : EVentMode::VolumeControl;
-	if (PendingSet.Mode == Model.Set.Mode)
+	PendingSet.Value(S) = VentClamp::Setting(S, Value);
+	if (PendingSet.Value(S) == Model.Set.Value(S))
 	{
-		PendingMask &= ~static_cast<uint8>(EPendingField::Mode);
-		OnPendingChanged.Broadcast();
-		return;
+		PendingMask &= ~SettingBit(S);
 	}
-	MarkPending(EPendingField::Mode);
+	else
+	{
+		PendingMask |= SettingBit(S);
+	}
+	OnPendingChanged.Broadcast();
 }
 
-void UVentilatorController::ProposeTidalVolume(float mL)
-{
-	PendingSet.TidalVolume_mL = VentClamp::TidalVolume(mL);
-	if (PendingSet.TidalVolume_mL == Model.Set.TidalVolume_mL)
-	{
-		PendingMask &= ~static_cast<uint8>(EPendingField::TidalVolume);
-		OnPendingChanged.Broadcast();
-		return;
-	}
-	MarkPending(EPendingField::TidalVolume);
-}
-
-void UVentilatorController::ProposeInspPressure(float cmH2O)
-{
-	PendingSet.InspPressure_cmH2O = VentClamp::Pressure(cmH2O);
-	if (PendingSet.InspPressure_cmH2O == Model.Set.InspPressure_cmH2O)
-	{
-		PendingMask &= ~static_cast<uint8>(EPendingField::InspPressure);
-		OnPendingChanged.Broadcast();
-		return;
-	}
-	MarkPending(EPendingField::InspPressure);
-}
-
-void UVentilatorController::ProposePEEP(float cmH2O)
-{
-	PendingSet.PEEP_cmH2O = VentClamp::Pressure(cmH2O);
-	if (PendingSet.PEEP_cmH2O == Model.Set.PEEP_cmH2O)
-	{
-		PendingMask &= ~static_cast<uint8>(EPendingField::PEEP);
-		OnPendingChanged.Broadcast();
-		return;
-	}
-	MarkPending(EPendingField::PEEP);
-}
-
-void UVentilatorController::ProposeRespRate(float bpm)
-{
-	PendingSet.RespRate_bpm = VentClamp::RespRate(bpm);
-	if (PendingSet.RespRate_bpm == Model.Set.RespRate_bpm)
-	{
-		PendingMask &= ~static_cast<uint8>(EPendingField::RespRate);
-		OnPendingChanged.Broadcast();
-		return;
-	}
-	MarkPending(EPendingField::RespRate);
-}
+void UVentilatorController::ProposeMode(bool bPressureControl)     { ProposeVentMode(bPressureControl ? EVentMode::PressureControl : EVentMode::VolumeControl); }
+void UVentilatorController::ProposeTidalVolume(float mL)           { ProposeSetting(EVentSetting::TidalVolume, mL); }
+void UVentilatorController::ProposeInspPressure(float cmH2O)       { ProposeSetting(EVentSetting::InspPressure, cmH2O); }
+void UVentilatorController::ProposePEEP(float cmH2O)               { ProposeSetting(EVentSetting::PEEP, cmH2O); }
+void UVentilatorController::ProposeRespRate(float bpm)             { ProposeSetting(EVentSetting::RespRate, bpm); }
 
 void UVentilatorController::ConfirmPending()
 {
-	// Copy and clear first so a listener reacting to a Set* side effect sees a consistent "nothing pending" state.
-	const uint8 Mask = PendingMask;
+	// Copy and clear first so a listener reacting to a Set side effect sees a consistent "nothing pending" state.
+	const uint16 Mask = PendingMask;
 	const FVentSettings P = PendingSet;
 	PendingMask = 0;
 
-	auto Has = [Mask](EPendingField F) { return (Mask & static_cast<uint8>(F)) != 0; };
-	if (Has(EPendingField::Mode))         SetPressureControl(P.Mode == EVentMode::PressureControl); // mode first, as on the device
-	if (Has(EPendingField::TidalVolume))  SetTidalVolume(P.TidalVolume_mL);
-	if (Has(EPendingField::InspPressure)) SetInspPressure(P.InspPressure_cmH2O);
-	if (Has(EPendingField::PEEP))         SetPEEP(P.PEEP_cmH2O);
-	if (Has(EPendingField::RespRate))     SetRespRate(P.RespRate_bpm);
+	if (Mask & ModeBit)
+	{
+		SetVentMode(P.Mode); // mode first, as on the device
+	}
+	for (int32 K = 0; K < static_cast<int32>(EVentSetting::Count); ++K)
+	{
+		const EVentSetting S = static_cast<EVentSetting>(K);
+		if (Mask & SettingBit(S))
+		{
+			ApplySetting(S, P.Value(S));
+		}
+	}
 
 	if (Mask != 0)
 	{
@@ -506,66 +830,33 @@ void UVentilatorController::CancelPending()
 	OnPendingChanged.Broadcast();
 }
 
-bool UVentilatorController::GetPendingPressureControl() const
+bool UVentilatorController::GetPendingPressureControl() const { return VentMode::IsPressure(GetPendingMode()); }
+float UVentilatorController::GetPendingTidalVolume() const    { return GetPendingSetting(EVentSetting::TidalVolume); }
+float UVentilatorController::GetPendingInspPressure() const   { return GetPendingSetting(EVentSetting::InspPressure); }
+float UVentilatorController::GetPendingPEEP() const           { return GetPendingSetting(EVentSetting::PEEP); }
+float UVentilatorController::GetPendingRespRate() const       { return GetPendingSetting(EVentSetting::RespRate); }
+
+void UVentilatorController::AdjustVentMode(EVentMode Mode)
 {
-	return (IsModePending() ? PendingSet.Mode : Model.Set.Mode) == EVentMode::PressureControl;
+	if (bRequireConfirm) ProposeVentMode(Mode); else SetVentMode(Mode);
 }
 
-float UVentilatorController::GetPendingTidalVolume() const
+void UVentilatorController::AdjustSetting(EVentSetting S, float Value)
 {
-	return IsTidalVolumePending() ? PendingSet.TidalVolume_mL : Model.Set.TidalVolume_mL;
+	if (bRequireConfirm) ProposeSetting(S, Value); else ApplySetting(S, Value);
 }
 
-float UVentilatorController::GetPendingInspPressure() const
-{
-	return IsInspPressurePending() ? PendingSet.InspPressure_cmH2O : Model.Set.InspPressure_cmH2O;
-}
-
-float UVentilatorController::GetPendingPEEP() const
-{
-	return IsPEEPPending() ? PendingSet.PEEP_cmH2O : Model.Set.PEEP_cmH2O;
-}
-
-float UVentilatorController::GetPendingRespRate() const
-{
-	return IsRespRatePending() ? PendingSet.RespRate_bpm : Model.Set.RespRate_bpm;
-}
-
-void UVentilatorController::AdjustMode(bool bPressureControl)
-{
-	if (bRequireConfirm) ProposeMode(bPressureControl); else SetPressureControl(bPressureControl);
-}
-
-void UVentilatorController::AdjustTidalVolume(float mL)
-{
-	if (bRequireConfirm) ProposeTidalVolume(mL); else SetTidalVolume(mL);
-}
-
-void UVentilatorController::AdjustInspPressure(float cmH2O)
-{
-	if (bRequireConfirm) ProposeInspPressure(cmH2O); else SetInspPressure(cmH2O);
-}
-
-void UVentilatorController::AdjustPEEP(float cmH2O)
-{
-	if (bRequireConfirm) ProposePEEP(cmH2O); else SetPEEP(cmH2O);
-}
-
-void UVentilatorController::AdjustRespRate(float bpm)
-{
-	if (bRequireConfirm) ProposeRespRate(bpm); else SetRespRate(bpm);
-}
+void UVentilatorController::AdjustMode(bool bPressureControl) { AdjustVentMode(bPressureControl ? EVentMode::PressureControl : EVentMode::VolumeControl); }
+void UVentilatorController::AdjustTidalVolume(float mL)       { AdjustSetting(EVentSetting::TidalVolume, mL); }
+void UVentilatorController::AdjustInspPressure(float cmH2O)   { AdjustSetting(EVentSetting::InspPressure, cmH2O); }
+void UVentilatorController::AdjustPEEP(float cmH2O)           { AdjustSetting(EVentSetting::PEEP, cmH2O); }
+void UVentilatorController::AdjustRespRate(float bpm)         { AdjustSetting(EVentSetting::RespRate, bpm); }
 
 void UVentilatorController::AdjustPrimary(float Value)
 {
-	if (GetPendingPressureControl())
-	{
-		AdjustInspPressure(Value);
-	}
-	else
-	{
-		AdjustTidalVolume(Value);
-	}
+	const EVentMode M = GetPendingMode();
+	AdjustSetting(M == EVentMode::SPONT ? EVentSetting::PressureSupport
+		: VentMode::IsPressure(M) ? EVentSetting::InspPressure : EVentSetting::TidalVolume, Value);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -623,6 +914,10 @@ void UVentilatorController::UpdateScenario()
 		case EVentScenarioEventType::SetResistance:     SetResistance(E.Value); break;
 		case EVentScenarioEventType::SetLeakFraction:   SetLeakFraction(E.Value); break;
 		case EVentScenarioEventType::DisconnectCircuit: SetCircuitConnected(false); break;
+		case EVentScenarioEventType::SetSpontaneousRate:
+			SetPatientEffort(E.Value, Model.Lung.Effort_cmH2O > 0.f ? Model.Lung.Effort_cmH2O : 5.f);
+			break;
+		case EVentScenarioEventType::SetPatientEffort:  SetPatientEffort(Model.Lung.SpontRate_bpm, E.Value); break;
 		}
 
 		if (Logger)
@@ -686,3 +981,5 @@ void UVentilatorController::RecordLearnerAction(EVentLearnerAction Action)
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

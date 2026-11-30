@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "MedXRVentSettings.h"
 #include "Sim/LungModel.h"
 #include "Sim/VentAlarms.h"
 #include "VentScenarioDefinition.h"
@@ -37,6 +38,26 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnVentAlarmsChanged, int32, AlarmMa
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnVentScenarioFinished, int32, Responded, int32, Expected);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnVentPendingChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnVentSilenceChanged, bool, bSilenced);
+
+/** One line of the Events window: what happened and when (seconds of operating time since power-on). */
+struct FVentEventEntry
+{
+	float Time = 0.f;
+	FText Text;
+	/** None for information; otherwise the alarm's priority. */
+	EVentAlarmPriority Priority = EVentAlarmPriority::None;
+};
+
+/** One completed breath, for the averaged monitoring values (fTotal, fSpont, ExpMinVol). */
+struct FVentBreathRecord
+{
+	float Start = 0.f;
+	float Duration = 0.f;
+	float ExhaledVt_mL = 0.f;
+	float PeakPaw_cmH2O = 0.f;
+	bool bSpontaneous = false;
+	bool bTriggered = false;
+};
 
 /**
  * The ventilator brain.
@@ -92,8 +113,74 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MedXR|Vent") void SetRespRate(float bpm);
 	UFUNCTION(BlueprintCallable, Category = "MedXR|Vent") void SetCircuitConnected(bool bConnected);
 
-	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsPressureControl() const { return Model.Set.Mode == EVentMode::PressureControl; }
+	/** Mandatory breaths are pressure-controlled (P-CMV, P-SIMV). */
+	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsPressureControl() const { return VentMode::IsPressure(Model.Set.Mode); }
 	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsCircuitConnected() const { return Model.bCircuitConnected; }
+
+	// ---- Generic settings and modes (the screen's controls and the knob) ----
+	EVentMode GetMode() const { return Model.Set.Mode; }
+	/** The pending mode when a mode change is pending, otherwise the applied one. */
+	EVentMode GetPendingMode() const { return IsModePending() ? PendingSet.Mode : Model.Set.Mode; }
+	void SetVentMode(EVentMode Mode);
+	void ProposeVentMode(EVentMode Mode);
+	/** Propose when bRequireConfirm, else apply. */
+	void AdjustVentMode(EVentMode Mode);
+
+	float GetSetting(EVentSetting S) const { return Model.Set.Value(S); }
+	float GetPendingSetting(EVentSetting S) const { return IsSettingPending(S) ? PendingSet.Value(S) : Model.Set.Value(S); }
+	bool IsSettingPending(EVentSetting S) const { return (PendingMask & SettingBit(S)) != 0; }
+	/** Applies at once (clamped), logging it and counting it as a learner action. */
+	void ApplySetting(EVentSetting S, float Value);
+	/** Holds the clamped value aside until ConfirmPending; proposing the applied value clears the field instead. */
+	void ProposeSetting(EVentSetting S, float Value);
+	/** Propose when bRequireConfirm, else apply. */
+	void AdjustSetting(EVentSetting S, float Value);
+	/** The knob range and step for a setting (Project Settings > MedXR Ventilator > Dials). */
+	static FMedXRDialRange GetSettingRange(EVentSetting S);
+
+	// ---- Alarm limits (apply at once, as on the device) ----
+	float GetAlarmLimit(EVentAlarmLimit L) const { return Limits.Value(L); }
+	void SetAlarmLimit(EVentAlarmLimit L, float Value);
+	static FMedXRDialRange GetAlarmLimitRange(EVentAlarmLimit L);
+
+	// ---- Tools and additions ----
+	/** 100% oxygen for Seconds (G5: 2 min for adults), then back to the set Oxygen. Pressing it again stops it. */
+	void ToggleO2Enrichment(float Seconds = 120.f);
+	bool IsO2Enrichment() const { return O2EnrichRemaining > 0.f; }
+	float GetO2EnrichRemaining() const { return O2EnrichRemaining; }
+	/** One mandatory breath as soon as expiration allows. Ignored unless ventilating. */
+	void ManualBreath();
+	/** Sigh: every 50th mandatory breath is 50% bigger (volume) or 10 cmH2O higher (pressure). Applies at once. */
+	void SetSigh(bool bOn);
+	bool IsSighOn() const { return Model.Set.bSigh; }
+
+	// ---- Patient (scenario- or instructor-driven) ----
+	/** The patient's own breathing: rate (0 = none) and peak inspiratory effort. */
+	void SetPatientEffort(float SpontRate_bpm, float Effort_cmH2O);
+
+	// ---- Measured, averaged over the last breaths (G5: 8) ----
+	/** fTotal, b/min. 0 before the first breath. Falls during apnea. */
+	float GetMeasuredRate() const;
+	/** fSpont, b/min: the spontaneous (supported) breaths only. */
+	float GetMeasuredSpontRate() const;
+	/** ExpMinVol, l/min. */
+	float GetMeasuredMinuteVolume() const;
+	/** MVSpont, l/min. */
+	float GetMeasuredSpontMinuteVolume() const;
+	bool HasBreathStats() const { return Breaths.Num() > 0; }
+	const TArray<FVentBreathRecord>& GetBreaths() const { return Breaths; }
+	/** Oxygen measured at the patient: follows the set (or enrichment) value with a few seconds' lag. 21 when off. */
+	float GetMeasuredOxygen() const { return MeasuredOxygen; }
+	/** Seconds since power-on. */
+	float GetOperatingTime() const { return OperatingTime; }
+	/** Seconds since the last breath started, while ventilating. */
+	float GetTimeSinceLastBreath() const { return SimTime - LastBreathStart; }
+
+	// ---- Events window ----
+	const TArray<FVentEventEntry>& GetEventLog() const { return EventLog; }
+	/** Bumped on every new entry, so a UI rebuilds its list only when something happened. */
+	int32 GetEventLogRevision() const { return EventLogRevision; }
+	static constexpr int32 MaxEvents = 60;
 
 	// ---- Pending settings (propose, then confirm or cancel) ----
 	// Propose* clamps exactly like the matching Set*. Nothing reaches the model until ConfirmPending.
@@ -110,11 +197,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MedXR|Vent") void CancelPending();
 
 	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool HasPending() const { return PendingMask != 0; }
-	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsModePending() const { return HasPendingField(EPendingField::Mode); }
-	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsTidalVolumePending() const { return HasPendingField(EPendingField::TidalVolume); }
-	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsInspPressurePending() const { return HasPendingField(EPendingField::InspPressure); }
-	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsPEEPPending() const { return HasPendingField(EPendingField::PEEP); }
-	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsRespRatePending() const { return HasPendingField(EPendingField::RespRate); }
+	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsModePending() const { return IsAnyPending(ModeBit); }
+	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsTidalVolumePending() const { return IsSettingPending(EVentSetting::TidalVolume); }
+	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsInspPressurePending() const { return IsSettingPending(EVentSetting::InspPressure); }
+	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsPEEPPending() const { return IsSettingPending(EVentSetting::PEEP); }
+	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsRespRatePending() const { return IsSettingPending(EVentSetting::RespRate); }
 
 	// The pending value when that field is pending, otherwise the applied value, so a UI can always show "what it will be".
 	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool GetPendingPressureControl() const;
@@ -130,7 +217,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MedXR|Vent") void AdjustPEEP(float cmH2O);
 	UFUNCTION(BlueprintCallable, Category = "MedXR|Vent") void AdjustRespRate(float bpm);
 
-	/** The primary dial: Pinsp in PC, Vt in VC, following the pending mode when a mode change is pending. */
+	/** The primary dial: Pinsp in pressure modes, Psupport in SPONT, Vt otherwise, following the pending mode. */
 	UFUNCTION(BlueprintCallable, Category = "MedXR|Vent") void AdjustPrimary(float Value);
 
 	// ---- Alarm silence ----
@@ -146,7 +233,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MedXR|Vent") bool IsAlarmAudible() const { return ActiveAlarms != EVentAlarm::None && !IsSilenced(); }
 
 	// ---- Alarm priority ----
-	/** Disconnect and HighPressure are High; LowTidalVolume and LowPressure are Medium. A mask maps to its highest. */
+	/** Disconnect, HighPressure, Apnea and LowMinuteVolume are High; the rest are Medium. A mask maps to its highest. */
 	static EVentAlarmPriority GetAlarmPriority(EVentAlarm Alarms);
 
 	/** Blueprint form of GetAlarmPriority, taking the int mask that OnAlarmsChanged broadcasts. */
@@ -185,18 +272,16 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
-	enum class EPendingField : uint8
-	{
-		Mode         = 1 << 0,
-		TidalVolume  = 1 << 1,
-		InspPressure = 1 << 2,
-		PEEP         = 1 << 3,
-		RespRate     = 1 << 4,
-	};
-	bool HasPendingField(EPendingField F) const { return (PendingMask & static_cast<uint8>(F)) != 0; }
-	void MarkPending(EPendingField F);
+	// PendingMask bits: Mode, then one per EVentSetting.
+	static constexpr uint16 ModeBit = 1;
+	static uint16 SettingBit(EVentSetting S) { return static_cast<uint16>(1u << (1 + static_cast<int32>(S))); }
+	bool IsAnyPending(uint16 Bits) const { return (PendingMask & Bits) != 0; }
 	void SetSilenceRemaining(float Seconds);
 	void EnsureSampleBuffer();
+	void ResetBreathStats();
+	/** Breath-count denominator: summed durations of the recorded breaths, stretched while the current breath runs long. */
+	float BreathStatsSpan() const;
+	void AddEvent(const FText& Text, EVentAlarmPriority Priority = EVentAlarmPriority::None);
 
 	void EvaluateAlarms();
 	void UpdateScenario();
@@ -210,7 +295,7 @@ private:
 
 	/** Proposed settings; only the fields flagged in PendingMask mean anything. */
 	FVentSettings PendingSet;
-	uint8 PendingMask = 0;
+	uint16 PendingMask = 0;
 
 	float SilenceRemaining = 0.f;
 
@@ -219,6 +304,24 @@ private:
 
 	EVentState State = EVentState::Off;
 	EVentAlarm ActiveAlarms = EVentAlarm::None;
+
+	/** Apnea alarm latched by the timer until the next breath. */
+	bool bApneaActive = false;
+	float LastBreathStart = 0.f;
+	float CurBreathStart = 0.f;
+	bool bCurBreathSpont = false;
+	bool bCurBreathTriggered = false;
+	bool bHaveCurBreath = false;
+	/** The last few breaths, oldest first. */
+	TArray<FVentBreathRecord> Breaths;
+	static constexpr int32 BreathsAveraged = 8;
+
+	float MeasuredOxygen = 21.f;
+	float O2EnrichRemaining = 0.f;
+	float OperatingTime = 0.f;
+
+	TArray<FVentEventEntry> EventLog;
+	int32 EventLogRevision = 0;
 
 	/** Compliance the clinician "set the alarms for": baseline for the PC low-Vt check. */
 	float ReferenceCompliance = 50.f;

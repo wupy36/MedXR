@@ -219,9 +219,12 @@ void UMedXRWaveform::ApplyHead()
 		return;
 	}
 	const bool bFlow = Channel == EMedXRWaveChannel::Flow;
-	LabelText->SetText(!LabelOverride.IsEmpty() ? LabelOverride : (bFlow ? LOCTEXT("WaveFlow", "Flow") : LOCTEXT("WavePaw", "Paw")));
+	const bool bVolume = Channel == EMedXRWaveChannel::Volume;
+	const FText DefaultLabel = bFlow ? LOCTEXT("WaveFlow", "Flow") : (bVolume ? LOCTEXT("WaveVolume", "Volume") : LOCTEXT("WavePaw", "Paw"));
+	const FText DefaultUnit = bFlow ? LOCTEXT("WaveFlowUnit", "L/min") : (bVolume ? LOCTEXT("WaveVolumeUnit", "mL") : LOCTEXT("WavePawUnit", "cmH2O"));
+	LabelText->SetText(!LabelOverride.IsEmpty() ? LabelOverride : DefaultLabel);
 	LabelText->SetColorToken(bFlow ? EMedXRColor::SignalCyan : EMedXRColor::Bone);
-	UnitText->SetText(!UnitOverride.IsEmpty() ? UnitOverride : (bFlow ? LOCTEXT("WaveFlowUnit", "L/min") : LOCTEXT("WavePawUnit", "cmH2O")));
+	UnitText->SetText(!UnitOverride.IsEmpty() ? UnitOverride : DefaultUnit);
 }
 
 void UMedXRWaveform::NativeRefresh()

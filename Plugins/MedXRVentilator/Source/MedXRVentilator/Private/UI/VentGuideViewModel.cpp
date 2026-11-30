@@ -65,7 +65,7 @@ void UVentGuideViewModel::SetController(UVentilatorController* InController)
 
 	if (InController)
 	{
-		bInitialPC = InController->IsPressureControl();
+		InitialMode = static_cast<int32>(InController->GetMode());
 		InController->OnStateChanged.AddDynamic(this, &UVentGuideViewModel::HandleStateChanged);
 		InController->OnPendingChanged.AddDynamic(this, &UVentGuideViewModel::HandlePendingChanged);
 		InController->OnScenarioFinished.AddDynamic(this, &UVentGuideViewModel::HandleScenarioFinished);
@@ -154,8 +154,9 @@ bool UVentGuideViewModel::IsStepDone(int32 Index) const
 	switch (Index)
 	{
 	case 0: return C->GetState() != EVentState::Off;
-	case 1: return bModeChosen || C->IsPressureControl() != bInitialPC;
-	case 2: return C->IsPressureControl() ? Near(S.InspPressure_cmH2O, TargetInspPressure) : Near(S.TidalVolume_mL, TargetTidalVolume);
+	case 1: return bModeChosen || static_cast<int32>(C->GetMode()) != InitialMode;
+	case 2: return C->GetMode() == EVentMode::SPONT ? true
+		: C->IsPressureControl() ? Near(S.InspPressure_cmH2O, TargetInspPressure) : Near(S.TidalVolume_mL, TargetTidalVolume);
 	case 3: return Near(S.RespRate_bpm, TargetRespRate) && Near(S.PEEP_cmH2O, TargetPEEP);
 	case 4: return C->GetState() == EVentState::Ventilating || C->GetState() == EVentState::Alarm;
 	case 5: return bScenarioDone;
@@ -211,34 +212,34 @@ void UVentGuideViewModel::ApplyCard()
 		break;
 	case 1:
 		Title = LOCTEXT("S2Title", "Choose the mode");
-		Body = LOCTEXT("S2Body", "Press MODE to switch between volume control (VC) and pressure control (PC), then press Confirm on the screen. Volume control suits this patient.");
+		Body = LOCTEXT("S2Body", "Touch Modes at the top of the screen and pick one: (S)CMV and SIMV control volume, P-CMV and P-SIMV control pressure, SPONT only supports the patient's own breaths. The mode box at the top right shows the choice in amber until you press Confirm. (S)CMV suits this sedated patient.");
 		Primary = LOCTEXT("S2Primary", "Keep this mode");
 		break;
 	case 2:
-		Title = bPC ? LOCTEXT("S3TitlePC", "Set Pinsp to 18 cmH2O") : LOCTEXT("S3TitleVC", "Set VT to 420 mL");
+		Title = bPC ? LOCTEXT("S3TitlePC", "Set Pcontrol to 18 cmH2O") : LOCTEXT("S3TitleVC", "Set VT to 420 mL");
 		Body = bPC
-			? LOCTEXT("S3BodyPC", "Turn the Pinsp dial to 18. The readout turns amber until you press Confirm on the screen.")
-			: LOCTEXT("S3BodyVC", "Turn the Vt dial to 420 mL (about 7 mL/kg for this patient). The readout turns amber until you press Confirm.");
+			? LOCTEXT("S3BodyPC", "Touch the Pcontrol button on the right of the screen, then turn the knob or type 18 on the keypad and press Enter. The button turns amber until you press Confirm.")
+			: LOCTEXT("S3BodyVC", "Touch the Vt button on the right of the screen, then turn the knob or type 420 on the keypad and press Enter (about 7 ml/kg for this patient). The button turns amber until you press Confirm.");
 		break;
 	case 3:
 		Title = LOCTEXT("S4Title", "Set RR 16 and PEEP 8");
-		Body = LOCTEXT("S4Body", "Turn the RR dial to 16 breaths/min and the PEEP dial to 8 cmH2O, then press Confirm.");
+		Body = LOCTEXT("S4Body", "Touch Rate and set 16 b/min, then touch PEEP and set 8 cmH2O (knob, - / + or keypad), then press Confirm. Oxygen and the other settings are in the Controls window.");
 		break;
 	case 4:
 		Title = LOCTEXT("S5Title", "Start ventilation");
-		Body = LOCTEXT("S5Body", "Press START/STOP. Pressure rises to a peak on each breath and flow swings above and below zero.");
+		Body = LOCTEXT("S5Body", "Press START/STOP. Paw rises to a peak on each breath, flow swings above and below zero, and the Dynamic Lung fills and empties.");
 		break;
 	case 5:
 		Title = LOCTEXT("S6Title", "Run the scenario");
 		if (!bScenarioStarted)
 		{
-			Body = LOCTEXT("S6Body", "Press Run scenario. When an alarm appears, read the banner, find the cause and fix it.");
+			Body = LOCTEXT("S6Body", "Press Run scenario. When an alarm appears, read the alarm bar at the top of the screen, find the cause and fix it.");
 			Primary = LOCTEXT("S6Primary", "Run scenario");
 			bPrimaryEnabled = bHasScenario;
 		}
 		else
 		{
-			Body = LOCTEXT("S6BodyRunning", "Watch the screen. When an alarm appears, read the banner, find the cause and fix it.");
+			Body = LOCTEXT("S6BodyRunning", "Watch the screen. When an alarm appears, read the alarm bar at the top, find the cause and fix it.");
 		}
 		break;
 	default:

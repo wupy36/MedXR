@@ -82,7 +82,7 @@ private:
 
 	EMedXRTrainingMode TrainingMode = EMedXRTrainingMode::Learn;
 	int32 Current = 0;
-	bool bInitialPC = false;
+	int32 InitialMode = 0; // EVentMode when the controller was bound
 	bool bModeChosen = false;
 	bool bHintShown = false;
 	bool bHasScenario = false;
