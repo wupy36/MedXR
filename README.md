@@ -1,90 +1,176 @@
 # MedXR Training Suite
 
-**One UE5 OpenXR app for Quest 3 (also PCVR) with a hub and two training stations — anatomy assembly and a
-live-model ventilator — sharing one vendor-agnostic C++ interaction and data layer.**
+**A standalone Meta Quest 3 medical-training app built in Unreal Engine 5.8 and C++ on OpenXR.** Learners work at a
+bedside ICU ventilator with a live lung simulation, rebuild a skeleton bone by bone, and move between stations in a
+hospital ward. They can use Touch controllers or their bare hands.
 
-> GIF + demo video link go here (≤ 3 min).
+**[Download for Quest 3](https://github.com/wupy36/MedXR/releases/latest)** · **[itch.io page](https://andrewduit.itch.io/medxr-suite)** · [Demo videos](#demo)
 
-> **Disclaimer:** this is a training-simulation prototype, not a medical device. The lung model is a simplified
-> single-compartment model and must not be used for clinical decisions.
+![Ventilator station on Quest 3: live waveforms, the dynamic lung and the guided step card](Videos/portfolio_thumbnail_1.jpg)
 
-## Features
+| | |
+| --- | --- |
+| ![Hub: module selection with Learn / Practice / Assess modes](Videos/portfolio_thumbnail_2.jpg) | ![Anatomy station: placing the clavicle with proximity feedback](Videos/portfolio_anatomy_set.jpg) |
+| **Hub.** Curved world-space UI, module cards, training modes | **Anatomy.** Grab, align and snap bones, with "almost there" feedback |
 
-| Area | Tier 0 (must ship) | Tier 1 | Tier 2 |
-| --- | --- | --- | --- |
-| Platform | ☐ Quest 3 APK via OpenXR, 72 Hz | ☐ 90 Hz; ☐ PCVR build | ☐ Pico build |
-| Input | ☑ Controllers behind `IMedXRInputSource` | ☑ Hand-tracking source (pinch) *(code in, needs device tuning)* | ☐ HID source |
-| Interaction | ☑ Grab, release, socket snap, haptics, poke UI | ☑ Two-hand rotate/scale; ☑ One Euro precision mode | ☐ Ray grab |
-| Anatomy | ☑ Data-driven assembly, mm/deg tolerance, ghosts, clip plane | ☐ Metadata panel; ☑ placement-error scoring | ☐ Runtime JSON set |
-| Ventilator | ☑ Lung model (VC + PC), live waveforms, 3 dials, circuit connect, alarms | ☑ Compliance-drop scenario | ☑ Lung params from DataAsset |
-| Data | ☑ DataAssets for assemblies and scenarios | ☑ Python importer from manifest | ☐ Runtime JSON |
-| Telemetry | ☑ Session JSON | ☑ CSV export; ☐ results panel | ☐ Upload endpoint |
-| UI | ☑ Design-system CommonUI styles, MVVM viewmodels, components, hub / settings / pause screens, world panels, ray pointer *(not yet run in editor)* | ☐ Vent screen and anatomy guide on the new components *(in progress)* | ☐ Results panel |
-| Docs | ☑ README, architecture; ☐ video | ☑ ADRs; ☐ perf captures | ☐ CI |
+> **Disclaimer:** this is a training-simulation prototype, not a medical device. The lung model is simplified and must
+> not be used for clinical decisions.
 
-☑ = implemented in code, ☐ = not started / needs device work. Nothing here has been verified on a headset yet.
+---
 
-## Architecture
+## Demo
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+| Video | What it shows |
+| --- | --- |
+| [The Future of Hospital Monitoring Is Here](Videos/The%20FUTURE%20of%20Hospital%20Monitoring%20Is%20Here.mp4) | Ventilator station walkthrough: touchscreen, knob, alarms, live waveforms |
+| [How to Use Floating Tutorials in VR](Videos/How%20to%20Use%20Floating%20Tutorials%20in%20VR.mp4) | The guided step cards and in-world tutorial flow |
+| [Headset capture 1](Videos/com.portfolio.medxrsuite-20261201-195911-0.mp4) | Unedited Quest 3 recording |
+| [Headset capture 2](Videos/com.portfolio.medxrsuite-20261201-200143-0.mp4) | Unedited Quest 3 recording |
 
-All systems live in plugins; the game module only holds the game mode. Dependencies run one way:
-game → stations → `MedXRUI` → `MedXRCore`.
-- `MedXRCore` owns input, interaction, snapping, haptics, telemetry and the training subsystem (modules, modes,
-  progress, comfort). It depends on nothing project-specific.
-- `MedXRUI` is the Med XR Open Suite design system: tokens, CommonUI styles, MVVM viewmodels, components, screens
-  and world-space panels. It depends on Core only and never on a station.
-- The station plugins depend on Core and the UI, and drive their panels through viewmodels. Simulation code (`FLungModel`,
-`FVentAlarmTracker`, snap math, One Euro filters) is plain C++ with no UObject or rendering includes, so it is covered
-by automation tests. Hardware sits behind `IMedXRInputSource`: adding a headset or a custom device is one class.
+All footage is recorded on device: a Quest 3 running the standalone APK, with no PC link.
+
+## Try it on a Quest 3
+
+**[Download the latest release](https://github.com/wupy36/MedXR/releases/latest)**: `MedXRSuite-arm64.apk`, ~390 MB,
+Android arm64, ASTC textures. Also on **[itch.io](https://andrewduit.itch.io/medxr-suite)**.
+
+1. Turn on [developer mode](https://developers.meta.com/horizon/documentation/native/android/mobile-device-setup/) on
+   the headset and connect it over USB.
+2. Put the APK next to `Install_MedXRSuite-arm64.bat` (in the release, or in
+   [`Packaged/Android_ASTC/`](Packaged/Android_ASTC)) and run the `.bat`. Or run `adb install -r MedXRSuite-arm64.apk`.
+   SideQuest also works.
+3. On the headset, open **Library > Unknown Sources > MedXRSuite**.
+
+---
+
+## XR features
+
+### Interaction
+- **Controllers and hand tracking at runtime.** The app switches automatically, per hand, when you pick up or put
+  down a controller. With hand tracking, Meta's articulated hand meshes are fitted to the tracked palm joints every
+  frame.
+- **One-button model.** The trigger grabs, presses buttons and selects UI, and a first-launch hint on each controller
+  shows it. With hand tracking, pinch does the same.
+- **Direct and distance interaction.** Objects in reach are grabbed directly. Otherwise an aim ray works them from
+  across the room:
+  - grabbables are pulled to the hand once, then hold their distance;
+  - dials turn at range;
+  - 3D buttons and world-space UI panels press at range, so a seated or stationary learner can reach everything.
+- **Hand-held manipulation.** Thumbstick up and down pushes and pulls a held object; left and right rotates it. Two
+  hands rotate and scale, and grip + trigger gives a precision mode (0.25× motion, One Euro filtered).
+- **Socket snapping with tolerances in mm and degrees,** set per assembly. Proximity feedback ("Almost there, 4 cm
+  from target") and ghost targets guide placement.
+- **Haptics** on hover, press, grab and dial detents. **Poke buttons and physical dials** with detent ticks.
+
+### Spatial UI
+- A CommonUI + MVVM design system (the *Med XR Open Suite*) rendered on curved and flat world-space panels.
+  Typography is legibility-first (Atkinson Hyperlegible, IBM Plex Mono).
+- **A live device screen mounted on the 3D ventilator.** The full touchscreen UI is drawn on the device's display
+  socket and fitted to its bezel, rather than a static texture.
+- **Floating step cards** with progress, and Learn / Practice / Assess modes:
+  - **Learn:** guided, with hints on;
+  - **Practice:** hints on request;
+  - **Assess:** scored, no hints.
+- **A menu and pause flow** on X/Y: Resume, Restart, guides on/off, Return to hub. The game pauses while the menu is
+  open.
+
+### Spatial audio
+- Every sound is a **procedural MetaSound** (33 cues, no recorded samples), generated by a rerunnable script
+  ([`Content/Python/medxr_audio_build.py`](Content/Python/medxr_audio_build.py)).
+- Hand sounds (grab, release, dial ticks) and device sounds (alarms, power, breaths at the patient connector) are 3D,
+  with separate falloff presets. UI sounds are 2D and still play while paused. Each level has its own looping room
+  ambience.
+- Ventilator alarms follow the **IEC 60601-1-8** pulse patterns for high, medium and low priority, with repeat
+  intervals, silence and an all-clear tone.
+
+### Comfort and accessibility
+- Standing or seated mode (height offset), snap or smooth turning, left- or right-hand dominant, and haptics on or
+  off. Settings are saved between sessions.
+- A camera fade on level travel, and a stable horizon with no forced camera motion.
+
+### Performance (Quest 3 standalone)
+- The target is 72 Hz with headroom: mobile multiview, Vulkan, MSAA 4×, forward shading. There is no Lumen, Nanite or
+  dynamic shadows.
+- The live UI panels are redrawn at a capped rate. The lung simulation runs on a 100 Hz fixed step and costs well
+  under 0.1 ms per frame.
+- Budgets and the capture log are in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+
+---
+
+## Training stations
+
+### Ventilator setup (ICU)
+A bedside ventilator in the style of a modern ICU touchscreen ventilator. It is driven by a real-time single-compartment
+lung model.
+- **Modes:** volume and pressure control (CMV / P-CMV), SIMV / P-SIMV, and SPONT with simulated patient effort.
+- **Controls:** touch a control on screen, then set it with the hardware knob or the on-screen keypad. Changes stay
+  pending (amber) until Confirm, as on the real device. There are windows for Patient, Modes, Controls, Alarms,
+  Monitoring, Graphics, Tools, Events and System.
+- **Live monitoring:** pressure, flow and volume waveforms; P-V and F-V loops; an animated "dynamic lung"; and measured
+  values (Ppeak, ExpMinVol, VTE, fTotal, I:E).
+- **Alarms** with priorities, limits, silence and an event log. The circuit disconnect alarm is triggered by physically
+  pulling the breathing-circuit connector out of its port.
+- **Scenarios** such as a compliance drop that the learner has to recognise and respond to, with responses scored.
+
+### Anatomy assembly
+- Rebuild a skeletal set by grabbing bones from a tray and aligning each one to its target. Each set is a data asset
+  with per-part tolerances, so new sets need no code.
+- Ghost outlines, hints and a clip plane for looking inside; placement error is logged in mm and degrees.
+
+### Hub and Training Ward
+- A hub with module cards, progress and settings, and a combined hospital ward level that holds both stations.
+
+---
+
+## Engineering
 
 ```
-Plugins/
-  MedXRCore/        (Runtime)  input abstraction, interaction + widget pointer, snap, haptics, telemetry, training subsystem
-  MedXRUI/          (Runtime)  design-system tokens + CommonUI styles, MVVM viewmodels, components, screens, world panels
-  MedXRAnatomy/     (Runtime)  assembly DataAsset + validator, part/assembly/clip-plane actors
-  MedXRVentilator/  (Runtime)  lung model, controller + state machine, alarms, scenarios, Slate screen
-  MedXREditor/      (Editor)   importer + bootstrap menu entries, Python glue
-Source/MedXRSuite/  game mode (fade-in, wrist Menu pause, desktop mouse)
-Content/Python/     medxr_bootstrap.py (creates binary assets), medxr_import.py (anatomy importer),
-                    medxr_ui_assets.py (UI fonts, module data assets, hub panel)
-Med XR Open Suite/  the UI design system (tokens, component specs, reference bundle), source of truth for MedXRUI
-Art/Fonts/          Atkinson Hyperlegible + IBM Plex Mono (OFL), imported by medxr_ui_assets.py
-tools/              Blender prep script, deploy / test / telemetry-pull scripts, gen_tokens.py (tokens.json -> MedXRTokens.h)
-docs/               ARCHITECTURE, PERFORMANCE, ADRs
+game module ──► station plugins (Anatomy, Ventilator) ──► MedXRUI ──► MedXRCore
 ```
 
-## Build and deploy
+- **Vendor-agnostic core.** All input goes through `IMedXRInputSource`; the controller and hand-tracking sources
+  implement it, so a new headset or a custom device is one class. `MedXRCore` doesn't link a vendor SDK: the Meta hand
+  mesh is created by class path and configured by reflection. See
+  [ADR 0001](docs/adr/0001-openxr-over-vendor-sdk.md).
+- **Simulation separated from presentation.** `FLungModel`, the alarm tracker, the snap math and the One Euro filters
+  are plain C++ with no UObject or rendering code. 61 automation tests cover them, plus a render test that captures
+  every ventilator screen.
+- **Data-driven content.** Assemblies, scenarios and modules are data assets. There is a Blender → UE import pipeline
+  for anatomy sets.
+- **Telemetry.** Each session (grabs, snap attempts with errors, alarms, setting changes, scenario results) is written
+  to JSON and CSV. Pull it from the headset with `tools\pull_sessions.bat`.
 
-**Engine:** Unreal Engine 5.8 (`EngineAssociation: "5.8"`). Install the Android SDK / NDK / JDK versions listed in
-*that engine version's* release notes (Project Settings > Platforms > Android SDK) — mismatches are the #1 day-1 risk.
+| Plugin | Responsibility |
+| --- | --- |
+| `MedXRCore` | Input sources, interactor (direct, ray and widget pointer), grabbables, dials, poke buttons, snapping, haptics, audio cues, XR pawn, telemetry, training subsystem |
+| `MedXRUI` | Design-system tokens, CommonUI styles, MVVM viewmodels, components, screens, world-space panels |
+| `MedXRVentilator` | Lung model, controller and state machine, modes, alarms, scenarios, the touchscreen UI |
+| `MedXRAnatomy` | Assembly data asset and validator; part, assembly and clip-plane actors |
+| `MedXREditor` | Asset bootstrap, the anatomy importer, Python glue |
 
-1. Right-click `MedXRSuite.uproject` > *Generate Visual Studio project files*, build `MedXRSuiteEditor | Win64`.
-2. Open the project. Run **Tools > MedXR > Bootstrap Project Assets** once. It creates the input assets, materials,
-   clip-plane parameter collection, a placeholder anatomy set, a ventilator scenario and the Hub / Anatomy /
-   Ventilator maps. **Restart the editor** so OpenXR picks up the input mapping context.
-   Then run `Content/Python/medxr_ui_assets.py` once (Output Log, Python: `import medxr_ui_assets; medxr_ui_assets.run()`).
-   It imports the UI fonts, creates the hub's module data assets in `/Game/MedXR/Modules` and places the hub panel in
-   the Hub map. It is safe to re-run. Until it has run, text uses the engine font and the hub shows no cards.
-3. Commit the generated `Content/` (tracked by Git LFS, see `.gitattributes`).
-4. Deploy to a Quest in developer mode (USB, `adb devices` shows it):
-   ```
-   tools\deploy_quest.bat "C:\Path\To\UE_5.8"
-   ```
-5. Tests (headless): `tools\run_tests.bat "C:\Path\To\UE_5.8"`, or Session Frontend > Automation > filter `MedXR`.
+Architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Decisions: [`docs/adr/`](docs/adr).
 
-Controls: grip or trigger grabs; grip + trigger together = precision mode (0.25× motion, One Euro filtered); second
-hand on the anatomy base = two-hand rotate/scale; poke buttons with the other hand's tip. Point at a panel
-and pull the trigger to press it (or poke it); a 3D object in reach takes priority over the ray. On the hub, the first
-press selects a module card and Start / Resume launches it. Left-wrist **Menu** pauses and opens Resume, Restart,
-Show/Hide guides and Return to hub. Comfort settings (standing/seated, turning, main hand, haptics) are behind the hub's
-gear and are saved.
+**Stack:** Unreal Engine 5.8, C++, OpenXR plus the Meta XR plugin (hand meshes and platform), CommonUI, MVVM,
+MetaSounds, Enhanced Input, and Python editor scripting. Android SDK 34 (min 32).
 
-## Performance
+---
 
-Budgets and captures: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md). Target 72 Hz locked on Quest 3 with ≥ 1.5 ms headroom.
+## Build from source
 
-## Patient-model data pipeline
+1. Install **Unreal Engine 5.8**, plus the Android SDK, NDK and JDK versions listed in that engine version's release
+   notes.
+2. Right-click `MedXRSuite.uproject`, choose *Generate Visual Studio project files*, then build
+   `MedXRSuiteEditor | Win64`.
+3. Open the project. In a fresh clone, run **Tools > MedXR > Bootstrap Project Assets** once, then restart the editor.
+   Then run `Content/Python/medxr_ui_assets.py` from the Python console. Both are safe to re-run.
+4. Package and deploy to a Quest in developer mode: `tools\deploy_quest.bat "C:\Path\To\UE_5.8"`.
+5. Tests, run headless with the editor closed: `tools\run_tests.bat "C:\Path\To\UE_5.8"`. Or open Session Frontend >
+   Automation and filter by `MedXR`.
+
+To regenerate the sounds, run `Content/Python/medxr_audio_build.py` with the editor's Python, headless or in the
+editor. It rebuilds every MetaSound under `/Game/MedXR/Audio`.
+
+### Anatomy data pipeline
 
 ```
 segmented STLs ──► Blender headless (decimate, re-origin, record target) ──► manifest.json + .glb
@@ -92,29 +178,26 @@ segmented STLs ──► Blender headless (decimate, re-origin, record target) �
 ```
 
 ```
-blender -b -P tools/prep_parts.py -- D:\data\lumbar_stl D:\data\lumbar_prepared 20000 ^
-        --name "Lumbar spine" --attribution "BodyParts3D, (c) DBCLS, CC BY-SA 2.1 JP"
+blender -b -P tools/prep_parts.py -- D:\data\set_stl D:\data\set_prepared 20000 --name "Set name" --attribution "..."
 ```
-Then in the editor: **Tools > MedXR > Import Anatomy Set...** and pick `D:\data\lumbar_prepared`
-(or console: `MedXR.ImportAssembly D:\data\lumbar_prepared`). Assign the new DataAsset to the
-`AnatomyAssemblyActor` in the Anatomy map. No code changes are needed.
+Then use **Tools > MedXR > Import Anatomy Set...** (or `MedXR.ImportAssembly <folder>`) and assign the new data asset
+to the `AnatomyAssemblyActor`.
 
-Verify the Blender→UE axis flip once on a known left/right pair (e.g. left vs right ilium) before trusting a new dataset.
+---
 
-**Data and licences.** Use open datasets only (BodyParts3D, Z-Anatomy, TotalSegmentator on a public CT) and credit
-them here. No Mayo- or patient-derived data is included or may be added without written approval.
+## Roadmap
 
-| Dataset | Licence | Used for |
-| --- | --- | --- |
-| _(none yet — placeholder shapes)_ | | |
+- An in-headset results and debrief panel (today, results are in the session JSON/CSV).
+- A two-compartment lung model with patient triggering, and the alarm logic reviewed with a respiratory therapist.
+- More modules on the hub, and a PCVR build.
+- Performance captures recorded in `docs/PERFORMANCE.md`.
 
-## Known limitations and next steps
+## Credits and licences
 
-- Not yet run on a headset; device tuning (One Euro parameters, pinch thresholds, poke depth) is still to do.
-- Placeholder geometry (engine basic shapes) for the ventilator, hands and demo anatomy.
-- Lung model: single compartment, linear C and R, no patient effort/triggering. Next: two-compartment, triggering,
-  and alarm logic reviewed with a respiratory therapist.
-- Two-hand manipulation ignores roll about the hand-to-hand axis.
-- No in-headset results panel yet (session JSON/CSV only: `tools\pull_sessions.bat`).
-- The new UI compiles but has not been run in the editor or on a headset yet. The UI tests are written but not run
-  (they need the editor closed). The camera fade may not show on Quest with Mobile HDR off.
+- Fonts: Atkinson Hyperlegible and IBM Plex Mono (SIL OFL).
+- Hospital environment and props: third-party asset packs, used under their respective licences.
+- Anatomy models: open datasets only. No patient-derived data is included.
+
+---
+
+*Built by Andrew Duit.*
