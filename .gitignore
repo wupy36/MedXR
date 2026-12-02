@@ -24,3 +24,7 @@ Plugins/Developer/
 
 # Meta XR platform upload tool (downloaded on demand by the Meta XR Platform Tool window)
 Content/Oculus/Tools/
+
+# Packaged builds: the APK ships as a GitHub Release asset; debug symbols stay local
+Packaged/**/*.apk
+Packaged/**/MedXRSuite_Symbols_*/
